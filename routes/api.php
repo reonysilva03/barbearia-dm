@@ -1,0 +1,49 @@
+<?php
+
+use App\Http\Controllers\Admin\BarberController;
+use App\Http\Controllers\Admin\BusinessHourController;
+use App\Http\Controllers\Admin\ServiceController;
+use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\PublicSiteController;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('v1')->group(function () {
+    Route::get('/health', function () {
+        return response()->json([
+            'app' => config('app.name'),
+            'status' => 'ok',
+            'timezone' => config('app.timezone'),
+            'timestamp' => now()->toIso8601String(),
+        ]);
+    });
+
+    // Dados públicos do site
+    Route::get('/public/home', [PublicSiteController::class, 'home']);
+
+    // Autenticação pública
+    Route::prefix('auth')->group(function () {
+        Route::post('/login', [AuthController::class, 'login']);
+        Route::post('/register', [AuthController::class, 'register']);
+        Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
+    });
+
+    // Rotas autenticadas
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::post('/auth/logout', [AuthController::class, 'logout']);
+
+        // Painel Administrativo (Admin e Barbeiro)
+        Route::middleware('role:admin,barber')->prefix('admin')->group(function () {
+            Route::get('/services', [ServiceController::class, 'index']);
+            Route::post('/services', [ServiceController::class, 'store']);
+            Route::delete('/services/{id}', [ServiceController::class, 'destroy']);
+
+            Route::get('/barbers', [BarberController::class, 'index']);
+            Route::post('/barbers', [BarberController::class, 'store']);
+            Route::delete('/barbers/{id}', [BarberController::class, 'destroy']);
+
+            Route::get('/hours', [BusinessHourController::class, 'index']);
+            Route::put('/hours', [BusinessHourController::class, 'update']);
+        });
+    });
+});
