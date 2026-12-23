@@ -29,4 +29,14 @@
     body {
         @apply bg-dm-black text-dm-white antialiased selection:bg-dm-gold selection:text-dm-black;
     }
+
+    input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+textarea:-webkit-autofill {
+    -webkit-text-fill-color: #ffffff;
+    -webkit-box-shadow: 0 0 0px 1000px #0a0a0a inset;
+    transition: background-color 5000s ease-in-out 0s;
+    
+}
 }

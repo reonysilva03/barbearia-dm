@@ -137,28 +137,28 @@ export default function AdminDashboard() {
 
     return (
         <div className="min-h-screen bg-dm-black text-white">
-            {/* TOPO */}
-            <header className="bg-dm-surface border-b border-dm-border px-6 h-16 flex items-center justify-between">
-                <div className="flex items-center gap-3">
+           {/* TOPO */}
+            <header className="bg-dm-surface border-b border-dm-border px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 shrink-0">
                     <Scissors className="w-5 h-5 text-dm-gold" />
-                    <span className="font-display font-bold text-dm-gold tracking-wider">
+                    <span className="font-display font-bold text-dm-gold tracking-wider text-sm sm:text-base whitespace-nowrap">
                         PAINEL BARBEARIA-DM
                     </span>
                 </div>
-                <div className="flex items-center gap-4 text-sm">
-                    <span className="hidden sm:inline text-dm-muted">
+                <div className="flex items-center gap-2 sm:gap-3 text-xs sm:text-sm">
+                    <span className="hidden md:inline text-dm-muted">
                         {user?.name} ({user?.role_label})
                     </span>
                     <Link
                         to="/"
-                        className="px-3 py-1.5 rounded-lg border border-dm-border hover:border-dm-gold text-dm-muted hover:text-white flex items-center gap-1.5 transition"
+                        className="px-3 py-1.5 rounded-lg border border-dm-border hover:border-dm-gold text-dm-muted hover:text-white flex items-center gap-1.5 whitespace-nowrap transition"
                     >
                         <Home className="w-4 h-4" />
                         Ver Site
                     </Link>
                     <button
                         onClick={logout}
-                        className="px-3 py-1.5 rounded-lg bg-red-600/20 border border-red-500/40 text-red-400 hover:bg-red-600 hover:text-white flex items-center gap-1.5 transition cursor-pointer"
+                        className="px-3 py-1.5 rounded-lg bg-red-600/20 border border-red-500/40 text-red-400 hover:bg-red-600 hover:text-white flex items-center gap-1.5 whitespace-nowrap transition cursor-pointer"
                     >
                         <LogOut className="w-4 h-4" />
                         Sair
