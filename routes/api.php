@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\BarberController;
 use App\Http\Controllers\Admin\BusinessHourController;
 use App\Http\Controllers\Admin\ServiceController;
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Controllers\BookingController;
 use App\Http\Controllers\PublicSiteController;
 use Illuminate\Support\Facades\Route;
 
@@ -17,9 +18,13 @@ Route::prefix('v1')->group(function () {
         ]);
     });
 
-    // Dados públicos do site
+   // Dados públicos do site
     Route::get('/public/home', [PublicSiteController::class, 'home']);
 
+    // Agendamento público
+    Route::get('/public/booking/slots', [BookingController::class, 'slots']);
+    Route::post('/public/booking', [BookingController::class, 'store']);
+    
     // Autenticação pública
     Route::prefix('auth')->group(function () {
         Route::post('/login', [AuthController::class, 'login']);
