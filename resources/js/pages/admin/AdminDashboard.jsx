@@ -5,6 +5,7 @@ import {
     Users,
     Clock,
     Calendar,
+    Settings,
     Plus,
     Trash2,
     LogOut,
@@ -44,6 +45,18 @@ const STATUS_META = {
         label: 'Não compareceu',
         badge: 'bg-zinc-500/10 border-zinc-500/30 text-zinc-300',
     },
+};
+
+const DEFAULT_SETTINGS = {
+    business_name: '',
+    tagline: '',
+    about_text: '',
+    address: '',
+    phone: '',
+    whatsapp: '',
+    instagram: '',
+    slot_interval_minutes: 30,
+    cancellation_min_hours: 2,
 };
 
 const formatDate = (dateStr) => {
@@ -98,6 +111,10 @@ export default function AdminDashboard() {
     // Horários
     const [hours, setHours] = useState([]);
 
+    // Configurações
+    const [settingsForm, setSettingsForm] = useState(DEFAULT_SETTINGS);
+    const [savingSettings, setSavingSettings] = useState(false);
+
     const notify = (msg, isError = false) => {
         setMessage(isError ? '' : msg);
         setError(isError ? msg : '');
@@ -144,10 +161,23 @@ export default function AdminDashboard() {
         setHours(data.hours);
     };
 
+    const loadSettings = async () => {
+        try {
+            const { data } = await api.get('/admin/settings');
+            setSettingsForm({
+                ...DEFAULT_SETTINGS,
+                ...(data.settings || {}),
+            });
+        } catch {
+            notify('Erro ao carregar configurações.', true);
+        }
+    };
+
     useEffect(() => {
         loadServices();
         loadBarbers();
         loadHours();
+        loadSettings();
     }, []);
 
     useEffect(() => {
@@ -274,6 +304,32 @@ export default function AdminDashboard() {
         }
     };
 
+    const handleSettingChange = (field, value) => {
+        setSettingsForm((prev) => ({
+            ...prev,
+            [field]: value,
+        }));
+    };
+
+    const handleSaveSettings = async (e) => {
+        e.preventDefault();
+        setSavingSettings(true);
+        try {
+            const { data } = await api.put('/admin/settings', settingsForm);
+            setSettingsForm({
+                ...DEFAULT_SETTINGS,
+                ...(data.settings || {}),
+            });
+            notify(data.message || 'Configurações atualizadas com sucesso!');
+        } catch (err) {
+            const errors = err.response?.data?.errors;
+            const firstError = errors ? Object.values(errors)[0][0] : err.response?.data?.message;
+            notify(firstError || 'Erro ao salvar configurações.', true);
+        } finally {
+            setSavingSettings(false);
+        }
+    };
+
     const appointmentCounts = {
         total: appointments.length,
         pending: appointments.filter((a) => a.status === 'pending').length,
@@ -295,7 +351,7 @@ export default function AdminDashboard() {
                 <div className="flex items-center gap-2.5 shrink-0">
                     <Scissors className="w-5 h-5 text-dm-gold" />
                     <span className="font-display font-bold text-dm-gold tracking-wider text-sm sm:text-base whitespace-nowrap">
-                        PAINEL BARBEARIA-DM
+                        PAINEL {settingsForm.business_name || 'BARBEARIA-DM'}
                     </span>
                 </div>
                 <div className="flex items-center gap-2 sm:gap-3 text-xs sm:text-sm">
@@ -365,6 +421,17 @@ export default function AdminDashboard() {
                     >
                         <Clock className="w-4 h-4" />
                         Horários
+                    </button>
+                    <button
+                        onClick={() => setTab('settings')}
+                        className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 cursor-pointer transition ${
+                            tab === 'settings'
+                                ? 'bg-dm-gold text-dm-black'
+                                : 'bg-dm-surface border border-dm-border text-dm-muted hover:text-white'
+                        }`}
+                    >
+                        <Settings className="w-4 h-4" />
+                        Configurações
                     </button>
                 </div>
 
@@ -913,6 +980,187 @@ export default function AdminDashboard() {
                             Salvar Horários
                         </button>
                     </div>
+                )}
+
+                {/* ABA CONFIGURAÇÕES */}
+                {tab === 'settings' && (
+                    <form onSubmit={handleSaveSettings} className="space-y-6 max-w-4xl">
+                        {/* IDENTIDADE & SITE */}
+                        <div className="bg-dm-surface border border-dm-border rounded-2xl p-6 space-y-4">
+                            <div>
+                                <h2 className="font-display text-lg font-bold text-dm-gold">
+                                    Identidade & Site
+                                </h2>
+                                <p className="text-xs text-dm-muted mt-0.5">
+                                    Textos exibidos no topo, na capa e no rodapé da página inicial.
+                                </p>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-xs text-dm-muted mb-1.5">
+                                        Nome da Barbearia *
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={settingsForm.business_name}
+                                        onChange={(e) => handleSettingChange('business_name', e.target.value)}
+                                        className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs text-dm-muted mb-1.5">
+                                        Slogan (Título principal)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={settingsForm.tagline}
+                                        onChange={(e) => handleSettingChange('tagline', e.target.value)}
+                                        placeholder="Ex: Seu estilo começa aqui."
+                                        className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                    />
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs text-dm-muted mb-1.5">
+                                    Descrição / Sobre a barbearia
+                                </label>
+                                <textarea
+                                    rows="3"
+                                    value={settingsForm.about_text}
+                                    onChange={(e) => handleSettingChange('about_text', e.target.value)}
+                                    placeholder="Resumo curto sobre a barbearia"
+                                    className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                />
+                            </div>
+                        </div>
+
+                        {/* CONTATO & REDES */}
+                        <div className="bg-dm-surface border border-dm-border rounded-2xl p-6 space-y-4">
+                            <div>
+                                <h2 className="font-display text-lg font-bold text-dm-gold">
+                                    Contato & Redes
+                                </h2>
+                                <p className="text-xs text-dm-muted mt-0.5">
+                                    Usados na seção de contato, no botão flutuante e no link automático de confirmação via WhatsApp.
+                                </p>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs text-dm-muted mb-1.5">
+                                    Endereço completo
+                                </label>
+                                <input
+                                    type="text"
+                                    value={settingsForm.address}
+                                    onChange={(e) => handleSettingChange('address', e.target.value)}
+                                    placeholder="Ex: Av. Principal, 100 - Centro"
+                                    className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                />
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-xs text-dm-muted mb-1.5">
+                                        Telefone exibido no site
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={settingsForm.phone}
+                                        onChange={(e) => handleSettingChange('phone', e.target.value)}
+                                        placeholder="(99) 99999-9999"
+                                        className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs text-dm-muted mb-1.5">
+                                        WhatsApp para links wa.me (com DDI 55 + DDD)
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={settingsForm.whatsapp}
+                                        onChange={(e) => handleSettingChange('whatsapp', e.target.value)}
+                                        placeholder="5599999999999"
+                                        className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                    />
+                                    <p className="text-[11px] text-dm-muted mt-1">
+                                        Apenas números com DDI 55 (ex.: 5599988887777).
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="block text-xs text-dm-muted mb-1.5">
+                                    Link completo do Instagram
+                                </label>
+                                <input
+                                    type="url"
+                                    value={settingsForm.instagram}
+                                    onChange={(e) => handleSettingChange('instagram', e.target.value)}
+                                    placeholder="https://instagram.com/barbeariadm"
+                                    className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                />
+                            </div>
+                        </div>
+
+                        {/* REGRAS DE AGENDAMENTO */}
+                        <div className="bg-dm-surface border border-dm-border rounded-2xl p-6 space-y-4">
+                            <div>
+                                <h2 className="font-display text-lg font-bold text-dm-gold">
+                                    Regras de Agendamento
+                                </h2>
+                                <p className="text-xs text-dm-muted mt-0.5">
+                                    Parâmetros usados na geração da grade de horários e na política de cancelamento.
+                                </p>
+                            </div>
+
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-xs text-dm-muted mb-1.5">
+                                        Intervalo entre horários (minutos) *
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min="5"
+                                        max="120"
+                                        value={settingsForm.slot_interval_minutes}
+                                        onChange={(e) =>
+                                            handleSettingChange('slot_interval_minutes', e.target.value)
+                                        }
+                                        className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                        required
+                                    />
+                                </div>
+                                <div>
+                                    <label className="block text-xs text-dm-muted mb-1.5">
+                                        Antecedência mínima para cancelamento (horas) *
+                                    </label>
+                                    <input
+                                        type="number"
+                                        min="0"
+                                        max="168"
+                                        value={settingsForm.cancellation_min_hours}
+                                        onChange={(e) =>
+                                            handleSettingChange('cancellation_min_hours', e.target.value)
+                                        }
+                                        className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                        required
+                                    />
+                                </div>
+                            </div>
+                        </div>
+
+                        <button
+                            type="submit"
+                            disabled={savingSettings}
+                            className="px-6 py-2.5 rounded-lg bg-dm-gold hover:bg-dm-gold-hover text-dm-black font-semibold text-sm flex items-center gap-2 cursor-pointer disabled:opacity-50 transition"
+                        >
+                            <Save className="w-4 h-4" />
+                            {savingSettings ? 'Salvando...' : 'Salvar Configurações'}
+                        </button>
+                    </form>
                 )}
             </main>
         </div>

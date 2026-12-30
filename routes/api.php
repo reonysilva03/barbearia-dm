@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\AppointmentController;
 use App\Http\Controllers\Admin\BarberController;
 use App\Http\Controllers\Admin\BusinessHourController;
 use App\Http\Controllers\Admin\ServiceController;
+use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\BookingController;
 use App\Http\Controllers\PublicSiteController;
@@ -54,6 +55,9 @@ Route::prefix('v1')->group(function () {
             Route::get('/appointments', [AppointmentController::class, 'index']);
             Route::patch('/appointments/{id}/status', [AppointmentController::class, 'updateStatus']);
             Route::delete('/appointments/{id}', [AppointmentController::class, 'destroy']);
+
+            Route::get('/settings', [SettingController::class, 'index']);
+            Route::put('/settings', [SettingController::class, 'update']);
         });
     });
 });

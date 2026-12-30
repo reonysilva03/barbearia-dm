@@ -32,6 +32,14 @@ class BookingController extends Controller
         $service = DB::table('services')->where('id', $data['service_id'])->first();
         $duration = (int) ($service->duration_minutes ?? 30);
 
+        $slotInterval = (int) (DB::table('business_settings')
+            ->where('key', 'slot_interval_minutes')
+            ->value('value') ?? 30);
+
+        if ($slotInterval < 5) {
+            $slotInterval = 30;
+        }
+
         $existingAppointments = DB::table('appointments')
             ->where('barber_id', $data['barber_id'])
             ->where('appointment_date', $data['date'])
@@ -52,7 +60,7 @@ class BookingController extends Controller
 
             // Ignora horários que já passaram hoje
             if ($date->isToday() && $slotStart->lte($now)) {
-                $cursor->addMinutes(30);
+                $cursor->addMinutes($slotInterval);
                 continue;
             }
 
@@ -71,7 +79,7 @@ class BookingController extends Controller
                 $slots[] = $slotStart->format('H:i');
             }
 
-            $cursor->addMinutes(30);
+            $cursor->addMinutes($slotInterval);
         }
 
         return response()->json(['slots' => $slots]);
@@ -182,15 +190,19 @@ class BookingController extends Controller
             ];
         });
 
-        // Monta o link do WhatsApp com os dados do agendamento
-        $rawWhatsapp = DB::table('business_settings')->where('key', 'whatsapp')->value('value') ?? '';
-        $whatsappNumber = preg_replace('/\D/', '', $rawWhatsapp);
+        // Monta o link do WhatsApp com os dados do agendamento e configurações atuais
+        $settings = DB::table('business_settings')
+            ->whereIn('key', ['whatsapp', 'business_name'])
+            ->pluck('value', 'key');
+
+        $businessName = $settings['business_name'] ?? 'BARBEARIA-DM';
+        $whatsappNumber = preg_replace('/\D/', '', (string) ($settings['whatsapp'] ?? ''));
 
         $formattedDate = Carbon::parse($data['appointment_date'])->format('d/m/Y');
         $formattedPrice = number_format((float) $service->price, 2, ',', '.');
         $barberName = $barber->name ?? 'Barbeiro';
 
-        $text = "Olá! Acabei de agendar na *BARBEARIA-DM*:\n"
+        $text = "Olá! Acabei de agendar na *{$businessName}*:\n"
             . "• *Código:* {$booking['code']}\n"
             . "• *Cliente:* {$data['client_name']}\n"
             . "• *Serviço:* {$service->name} (R$ {$formattedPrice})\n"
