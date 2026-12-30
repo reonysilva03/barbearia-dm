@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\AppointmentController;
 use App\Http\Controllers\Admin\BarberController;
 use App\Http\Controllers\Admin\BusinessHourController;
 use App\Http\Controllers\Admin\ServiceController;
@@ -18,13 +19,13 @@ Route::prefix('v1')->group(function () {
         ]);
     });
 
-   // Dados públicos do site
+    // Dados públicos do site
     Route::get('/public/home', [PublicSiteController::class, 'home']);
 
     // Agendamento público
     Route::get('/public/booking/slots', [BookingController::class, 'slots']);
     Route::post('/public/booking', [BookingController::class, 'store']);
-    
+
     // Autenticação pública
     Route::prefix('auth')->group(function () {
         Route::post('/login', [AuthController::class, 'login']);
@@ -49,6 +50,10 @@ Route::prefix('v1')->group(function () {
 
             Route::get('/hours', [BusinessHourController::class, 'index']);
             Route::put('/hours', [BusinessHourController::class, 'update']);
+
+            Route::get('/appointments', [AppointmentController::class, 'index']);
+            Route::patch('/appointments/{id}/status', [AppointmentController::class, 'updateStatus']);
+            Route::delete('/appointments/{id}', [AppointmentController::class, 'destroy']);
         });
     });
 });

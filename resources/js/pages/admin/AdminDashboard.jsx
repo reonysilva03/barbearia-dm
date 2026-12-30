@@ -1,16 +1,76 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Scissors, Users, Clock, Plus, Trash2, LogOut, Home, Save } from 'lucide-react';
+import {
+    Scissors,
+    Users,
+    Clock,
+    Calendar,
+    Plus,
+    Trash2,
+    LogOut,
+    Home,
+    Save,
+    Check,
+    CheckCheck,
+    X,
+    UserX,
+    MessageCircle,
+    Search,
+    RefreshCw,
+} from 'lucide-react';
 import api from '../../services/api';
 import { useAuth } from '../../contexts/AuthContext';
 
 const DAY_NAMES = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
 
+const STATUS_META = {
+    pending: {
+        label: 'Pendente',
+        badge: 'bg-amber-500/10 border-amber-500/30 text-amber-400',
+    },
+    confirmed: {
+        label: 'Confirmado',
+        badge: 'bg-sky-500/10 border-sky-500/30 text-sky-400',
+    },
+    completed: {
+        label: 'Concluído',
+        badge: 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400',
+    },
+    cancelled: {
+        label: 'Cancelado',
+        badge: 'bg-red-500/10 border-red-500/30 text-red-400',
+    },
+    no_show: {
+        label: 'Não compareceu',
+        badge: 'bg-zinc-500/10 border-zinc-500/30 text-zinc-300',
+    },
+};
+
+const formatDate = (dateStr) => {
+    if (!dateStr) return '';
+    const [year, month, day] = String(dateStr).slice(0, 10).split('-');
+    if (!year || !month || !day) return dateStr;
+    return `${day}/${month}/${year}`;
+};
+
+const formatPrice = (value) => Number(value || 0).toFixed(2).replace('.', ',');
+
 export default function AdminDashboard() {
     const { user, logout } = useAuth();
-    const [tab, setTab] = useState('services');
+    const [tab, setTab] = useState('appointments');
     const [message, setMessage] = useState('');
     const [error, setError] = useState('');
+
+    // Agendamentos
+    const [appointments, setAppointments] = useState([]);
+    const [appointmentsLoading, setAppointmentsLoading] = useState(false);
+    const [updatingId, setUpdatingId] = useState(null);
+    const [appointmentFilters, setAppointmentFilters] = useState({
+        date: '',
+        status: 'all',
+        barber_id: '',
+        search: '',
+    });
 
     // Serviços
     const [services, setServices] = useState([]);
@@ -47,6 +107,24 @@ export default function AdminDashboard() {
         }, 4000);
     };
 
+    const loadAppointments = async (filters = appointmentFilters) => {
+        setAppointmentsLoading(true);
+        try {
+            const params = {};
+            if (filters.date) params.date = filters.date;
+            if (filters.status && filters.status !== 'all') params.status = filters.status;
+            if (filters.barber_id) params.barber_id = filters.barber_id;
+            if (filters.search.trim()) params.search = filters.search.trim();
+
+            const { data } = await api.get('/admin/appointments', { params });
+            setAppointments(data.appointments || []);
+        } catch {
+            notify('Erro ao carregar agendamentos.', true);
+        } finally {
+            setAppointmentsLoading(false);
+        }
+    };
+
     const loadServices = async () => {
         const { data } = await api.get('/admin/services');
         setServices(data.services);
@@ -71,6 +149,67 @@ export default function AdminDashboard() {
         loadBarbers();
         loadHours();
     }, []);
+
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            loadAppointments(appointmentFilters);
+        }, 250);
+        return () => clearTimeout(timer);
+    }, [appointmentFilters]);
+
+    const handleUpdateAppointmentStatus = async (id, nextStatus) => {
+        let cancellationReason = null;
+
+        if (nextStatus === 'cancelled') {
+            const reason = window.prompt('Motivo do cancelamento (opcional):');
+            if (reason === null) return;
+            cancellationReason = reason.trim() || null;
+        }
+
+        setUpdatingId(id);
+        try {
+            await api.patch(`/admin/appointments/${id}/status`, {
+                status: nextStatus,
+                cancellation_reason: cancellationReason,
+            });
+            await loadAppointments(appointmentFilters);
+            const statusLabel = STATUS_META[nextStatus]?.label || nextStatus;
+            notify(`Status atualizado para "${statusLabel}".`);
+        } catch (err) {
+            notify(err.response?.data?.message || 'Erro ao atualizar status.', true);
+        } finally {
+            setUpdatingId(null);
+        }
+    };
+
+    const handleDeleteAppointment = async (id) => {
+        if (!confirm('Remover este agendamento da lista?')) return;
+        setUpdatingId(id);
+        try {
+            await api.delete(`/admin/appointments/${id}`);
+            await loadAppointments(appointmentFilters);
+            notify('Agendamento removido.');
+        } catch (err) {
+            notify(err.response?.data?.message || 'Erro ao remover agendamento.', true);
+        } finally {
+            setUpdatingId(null);
+        }
+    };
+
+    const handleClearFilters = () => {
+        setAppointmentFilters({
+            date: '',
+            status: 'all',
+            barber_id: '',
+            search: '',
+        });
+    };
+
+    const buildClientWhatsappUrl = (appointment) => {
+        if (!appointment.client_whatsapp_url) return null;
+        const text = `Olá, ${appointment.client_name}! Sobre o seu agendamento ${appointment.code} na BARBEARIA-DM (${formatDate(appointment.appointment_date)} às ${appointment.start_time}):`;
+        return `${appointment.client_whatsapp_url}?text=${encodeURIComponent(text)}`;
+    };
 
     const handleCreateService = async (e) => {
         e.preventDefault();
@@ -135,9 +274,23 @@ export default function AdminDashboard() {
         }
     };
 
+    const appointmentCounts = {
+        total: appointments.length,
+        pending: appointments.filter((a) => a.status === 'pending').length,
+        confirmed: appointments.filter((a) => a.status === 'confirmed').length,
+        completed: appointments.filter((a) => a.status === 'completed').length,
+    };
+
+    const hasActiveFilters = Boolean(
+        appointmentFilters.date ||
+        appointmentFilters.status !== 'all' ||
+        appointmentFilters.barber_id ||
+        appointmentFilters.search.trim()
+    );
+
     return (
         <div className="min-h-screen bg-dm-black text-white">
-           {/* TOPO */}
+            {/* TOPO */}
             <header className="bg-dm-surface border-b border-dm-border px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2.5 shrink-0">
                     <Scissors className="w-5 h-5 text-dm-gold" />
@@ -169,6 +322,17 @@ export default function AdminDashboard() {
             <main className="max-w-6xl mx-auto p-6">
                 {/* ABAS */}
                 <div className="flex flex-wrap gap-2 mb-6">
+                    <button
+                        onClick={() => setTab('appointments')}
+                        className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 cursor-pointer transition ${
+                            tab === 'appointments'
+                                ? 'bg-dm-gold text-dm-black'
+                                : 'bg-dm-surface border border-dm-border text-dm-muted hover:text-white'
+                        }`}
+                    >
+                        <Calendar className="w-4 h-4" />
+                        Agendamentos ({appointments.length})
+                    </button>
                     <button
                         onClick={() => setTab('services')}
                         className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 cursor-pointer transition ${
@@ -212,6 +376,293 @@ export default function AdminDashboard() {
                 {error && (
                     <div className="mb-6 p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 text-sm">
                         {error}
+                    </div>
+                )}
+
+                {/* ABA AGENDAMENTOS */}
+                {tab === 'appointments' && (
+                    <div className="space-y-6">
+                        {/* RESUMO */}
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                            <div className="bg-dm-surface border border-dm-border rounded-2xl p-4">
+                                <p className="text-xs text-dm-muted">Total listado</p>
+                                <p className="text-2xl font-display font-bold text-white mt-1">
+                                    {appointmentCounts.total}
+                                </p>
+                            </div>
+                            <div className="bg-dm-surface border border-dm-border rounded-2xl p-4">
+                                <p className="text-xs text-amber-400">Pendentes</p>
+                                <p className="text-2xl font-display font-bold text-amber-400 mt-1">
+                                    {appointmentCounts.pending}
+                                </p>
+                            </div>
+                            <div className="bg-dm-surface border border-dm-border rounded-2xl p-4">
+                                <p className="text-xs text-sky-400">Confirmados</p>
+                                <p className="text-2xl font-display font-bold text-sky-400 mt-1">
+                                    {appointmentCounts.confirmed}
+                                </p>
+                            </div>
+                            <div className="bg-dm-surface border border-dm-border rounded-2xl p-4">
+                                <p className="text-xs text-emerald-400">Concluídos</p>
+                                <p className="text-2xl font-display font-bold text-emerald-400 mt-1">
+                                    {appointmentCounts.completed}
+                                </p>
+                            </div>
+                        </div>
+
+                        {/* FILTROS */}
+                        <div className="bg-dm-surface border border-dm-border rounded-2xl p-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
+                                <div className="relative lg:col-span-4">
+                                    <Search className="w-4 h-4 text-dm-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                    <input
+                                        type="text"
+                                        placeholder="Buscar cliente, telefone ou código"
+                                        value={appointmentFilters.search}
+                                        onChange={(e) =>
+                                            setAppointmentFilters((prev) => ({
+                                                ...prev,
+                                                search: e.target.value,
+                                            }))
+                                        }
+                                        className="w-full bg-dm-black border border-dm-border rounded-lg pl-9 pr-3 py-2 text-sm text-white"
+                                    />
+                                </div>
+                                <input
+                                    type="date"
+                                    value={appointmentFilters.date}
+                                    onChange={(e) =>
+                                        setAppointmentFilters((prev) => ({
+                                            ...prev,
+                                            date: e.target.value,
+                                        }))
+                                    }
+                                    className="lg:col-span-2 bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white [color-scheme:dark]"
+                                />
+                                <select
+                                    value={appointmentFilters.barber_id}
+                                    onChange={(e) =>
+                                        setAppointmentFilters((prev) => ({
+                                            ...prev,
+                                            barber_id: e.target.value,
+                                        }))
+                                    }
+                                    className="lg:col-span-2 bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                >
+                                    <option value="">Todos barbeiros</option>
+                                    {barbers.map((b) => (
+                                        <option key={b.id} value={b.id}>
+                                            {b.name}
+                                        </option>
+                                    ))}
+                                </select>
+                                <select
+                                    value={appointmentFilters.status}
+                                    onChange={(e) =>
+                                        setAppointmentFilters((prev) => ({
+                                            ...prev,
+                                            status: e.target.value,
+                                        }))
+                                    }
+                                    className="lg:col-span-2 bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                >
+                                    <option value="all">Todos status</option>
+                                    <option value="pending">Pendente</option>
+                                    <option value="confirmed">Confirmado</option>
+                                    <option value="completed">Concluído</option>
+                                    <option value="cancelled">Cancelado</option>
+                                    <option value="no_show">Não compareceu</option>
+                                </select>
+                                <div className="lg:col-span-2 flex items-center gap-2">
+                                    {hasActiveFilters && (
+                                        <button
+                                            type="button"
+                                            onClick={handleClearFilters}
+                                            className="flex-1 px-3 py-2 rounded-lg border border-dm-border hover:border-dm-gold text-xs text-dm-muted hover:text-white cursor-pointer transition"
+                                        >
+                                            Limpar
+                                        </button>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => loadAppointments(appointmentFilters)}
+                                        disabled={appointmentsLoading}
+                                        className="flex-1 px-3 py-2 rounded-lg bg-dm-black border border-dm-border hover:border-dm-gold text-xs text-white flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 transition"
+                                        title="Atualizar lista"
+                                    >
+                                        <RefreshCw
+                                            className={`w-3.5 h-3.5 ${appointmentsLoading ? 'animate-spin' : ''}`}
+                                        />
+                                        Atualizar
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* LISTA DE AGENDAMENTOS */}
+                        <div className="bg-dm-surface border border-dm-border rounded-2xl p-6">
+                            <h2 className="font-display text-lg font-bold text-dm-gold mb-4">
+                                Agendamentos
+                            </h2>
+
+                            {appointmentsLoading ? (
+                                <p className="text-sm text-dm-muted">Carregando agendamentos...</p>
+                            ) : appointments.length === 0 ? (
+                                <p className="text-sm text-dm-muted">
+                                    {hasActiveFilters
+                                        ? 'Nenhum agendamento encontrado para os filtros selecionados.'
+                                        : 'Nenhum agendamento registrado ainda.'}
+                                </p>
+                            ) : (
+                                <div className="space-y-3">
+                                    {appointments.map((a) => {
+                                        const meta = STATUS_META[a.status] || {
+                                            label: a.status,
+                                            badge: 'bg-zinc-500/10 border-zinc-500/30 text-zinc-300',
+                                        };
+                                        const serviceNames =
+                                            a.services && a.services.length > 0
+                                                ? a.services.map((s) => s.name).join(', ')
+                                                : 'Serviço não vinculado';
+                                        const whatsappUrl = buildClientWhatsappUrl(a);
+                                        const isBusy = updatingId === a.id;
+
+                                        return (
+                                            <div
+                                                key={a.id}
+                                                className="p-4 rounded-xl bg-dm-black border border-dm-border flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
+                                            >
+                                                <div className="space-y-1.5 min-w-0">
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <span className="font-mono text-xs px-2 py-0.5 rounded bg-dm-surface border border-dm-border text-dm-gold">
+                                                            {a.code}
+                                                        </span>
+                                                        <span
+                                                            className={`text-xs px-2 py-0.5 rounded border font-medium ${meta.badge}`}
+                                                        >
+                                                            {meta.label}
+                                                        </span>
+                                                        <span className="text-xs text-dm-muted">
+                                                            {formatDate(a.appointment_date)} • {a.start_time} às{' '}
+                                                            {a.end_time}
+                                                        </span>
+                                                    </div>
+
+                                                    <div className="flex flex-wrap items-baseline gap-2">
+                                                        <h3 className="font-semibold text-base text-white">
+                                                            {a.client_name}
+                                                        </h3>
+                                                        <span className="text-xs text-dm-muted">
+                                                            {a.client_phone}
+                                                        </span>
+                                                    </div>
+
+                                                    <p className="text-xs text-dm-muted">
+                                                        <span className="text-white/90">{serviceNames}</span> •{' '}
+                                                        Barbeiro: {a.barber_name} •{' '}
+                                                        <span className="text-dm-gold font-medium">
+                                                            R$ {formatPrice(a.total_price)}
+                                                        </span>
+                                                    </p>
+
+                                                    {a.notes && (
+                                                        <p className="text-xs text-dm-muted italic">
+                                                            Obs.: {a.notes}
+                                                        </p>
+                                                    )}
+
+                                                    {a.status === 'cancelled' && a.cancellation_reason && (
+                                                        <p className="text-xs text-red-400">
+                                                            Motivo do cancelamento: {a.cancellation_reason}
+                                                        </p>
+                                                    )}
+                                                </div>
+
+                                                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                                    {whatsappUrl && (
+                                                        <a
+                                                            href={whatsappUrl}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-600 hover:text-white text-xs font-medium flex items-center gap-1.5 transition"
+                                                            title="Chamar cliente no WhatsApp"
+                                                        >
+                                                            <MessageCircle className="w-3.5 h-3.5" />
+                                                            WhatsApp
+                                                        </a>
+                                                    )}
+
+                                                    {a.status === 'pending' && (
+                                                        <button
+                                                            type="button"
+                                                            disabled={isBusy}
+                                                            onClick={() =>
+                                                                handleUpdateAppointmentStatus(a.id, 'confirmed')
+                                                            }
+                                                            className="px-3 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/30 text-sky-400 hover:bg-sky-600 hover:text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition"
+                                                        >
+                                                            <Check className="w-3.5 h-3.5" />
+                                                            Confirmar
+                                                        </button>
+                                                    )}
+
+                                                    {a.status === 'confirmed' && (
+                                                        <>
+                                                            <button
+                                                                type="button"
+                                                                disabled={isBusy}
+                                                                onClick={() =>
+                                                                    handleUpdateAppointmentStatus(a.id, 'completed')
+                                                                }
+                                                                className="px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 hover:bg-emerald-600 hover:text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition"
+                                                            >
+                                                                <CheckCheck className="w-3.5 h-3.5" />
+                                                                Concluir
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                disabled={isBusy}
+                                                                onClick={() =>
+                                                                    handleUpdateAppointmentStatus(a.id, 'no_show')
+                                                                }
+                                                                className="px-3 py-1.5 rounded-lg bg-zinc-500/10 border border-zinc-500/30 text-zinc-300 hover:bg-zinc-600 hover:text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition"
+                                                            >
+                                                                <UserX className="w-3.5 h-3.5" />
+                                                                Não compareceu
+                                                            </button>
+                                                        </>
+                                                    )}
+
+                                                    {(a.status === 'pending' || a.status === 'confirmed') && (
+                                                        <button
+                                                            type="button"
+                                                            disabled={isBusy}
+                                                            onClick={() =>
+                                                                handleUpdateAppointmentStatus(a.id, 'cancelled')
+                                                            }
+                                                            className="px-3 py-1.5 rounded-lg bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-600 hover:text-white text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition"
+                                                        >
+                                                            <X className="w-3.5 h-3.5" />
+                                                            Cancelar
+                                                        </button>
+                                                    )}
+
+                                                    <button
+                                                        type="button"
+                                                        disabled={isBusy}
+                                                        onClick={() => handleDeleteAppointment(a.id)}
+                                                        className="p-2 text-red-400 hover:bg-red-500/10 rounded-lg cursor-pointer disabled:opacity-50 transition"
+                                                        title="Remover agendamento"
+                                                    >
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            )}
+                        </div>
                     </div>
                 )}
 
@@ -295,7 +746,7 @@ export default function AdminDashboard() {
                                                 <span className="text-xs text-dm-gold uppercase">{s.category_name}</span>
                                                 <h3 className="font-semibold">{s.name}</h3>
                                                 <p className="text-xs text-dm-muted">
-                                                    R$ {Number(s.price).toFixed(2).replace('.', ',')} • {s.duration_minutes} min
+                                                    R$ {formatPrice(s.price)} • {s.duration_minutes} min
                                                 </p>
                                             </div>
                                             <button
