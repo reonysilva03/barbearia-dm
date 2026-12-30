@@ -6,7 +6,6 @@ import ProtectedRoute from './components/ProtectedRoute';
 import Home from './pages/public/Home';
 import Booking from './pages/public/Booking';
 import Login from './pages/auth/Login';
-import Register from './pages/auth/Register';
 import AdminDashboard from './pages/admin/AdminDashboard';
 
 function App() {
@@ -16,7 +15,7 @@ function App() {
                 <Routes>
                     <Route path="/" element={<Home />} />
                     <Route path="/login" element={<Login />} />
-                    <Route path="/cadastro" element={<Register />} />
+                    <Route path="/agendar" element={<Booking />} />
                     <Route
                         path="/admin/*"
                         element={
@@ -25,7 +24,7 @@ function App() {
                             </ProtectedRoute>
                         }
                     />
-                    <Route path="/agendar" element={<Booking />} />
+                    <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
             </BrowserRouter>
         </AuthProvider>

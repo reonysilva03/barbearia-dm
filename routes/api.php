@@ -27,10 +27,9 @@ Route::prefix('v1')->group(function () {
     Route::get('/public/booking/slots', [BookingController::class, 'slots']);
     Route::post('/public/booking', [BookingController::class, 'store']);
 
-    // Autenticação pública
+   // Autenticação da equipe (Admin e Barbeiro)
     Route::prefix('auth')->group(function () {
         Route::post('/login', [AuthController::class, 'login']);
-        Route::post('/register', [AuthController::class, 'register']);
         Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
     });
 

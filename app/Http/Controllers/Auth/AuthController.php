@@ -3,20 +3,18 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
-use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rules\Password as PasswordRule;
 
 class AuthController extends Controller
 {
+    private const ALLOWED_ROLES = ['admin', 'barber'];
+
     public function login(Request $request): JsonResponse
     {
         $credentials = $request->validate([
@@ -38,11 +36,24 @@ class AuthController extends Controller
             return response()->json(['message' => 'E-mail ou senha inválidos.'], 401);
         }
 
-       $user = User::with('role')->findOrFail(Auth::id());
+        $user = User::with('role')->findOrFail(Auth::id());
 
         if (! $user->is_active) {
-            Auth::logout();
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
             return response()->json(['message' => 'Esta conta está desativada.'], 403);
+        }
+
+        if (! in_array($user->role?->name, self::ALLOWED_ROLES, true)) {
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            return response()->json([
+                'message' => 'Acesso restrito à equipe da barbearia.',
+            ], 403);
         }
 
         RateLimiter::clear($throttleKey);
@@ -52,48 +63,6 @@ class AuthController extends Controller
             'message' => 'Login realizado com sucesso.',
             'user' => $this->formatUser($user),
         ]);
-    }
-
-    public function register(Request $request): JsonResponse
-    {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', 'max:150', 'unique:users,email'],
-            'phone' => ['required', 'string', 'max:20'],
-            'password' => ['required', 'confirmed', PasswordRule::min(6)],
-        ]);
-
-        $clientRole = Role::where('name', 'client')->firstOrFail();
-
-        $user = DB::transaction(function () use ($data, $clientRole) {
-            $user = User::create([
-                'role_id' => $clientRole->id,
-                'name' => $data['name'],
-                'email' => $data['email'],
-                'phone' => $data['phone'],
-                'password' => Hash::make($data['password']),
-                'is_active' => true,
-            ]);
-
-            DB::table('clients')->insert([
-                'user_id' => $user->id,
-                'name' => $user->name,
-                'phone' => $user->phone,
-                'email' => $user->email,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            return $user;
-        });
-
-        Auth::login($user);
-        $request->session()->regenerate();
-
-        return response()->json([
-            'message' => 'Cadastro realizado com sucesso.',
-            'user' => $this->formatUser($user->load('role')),
-        ], 201);
     }
 
     public function me(Request $request): JsonResponse

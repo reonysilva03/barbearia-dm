@@ -1,15 +1,19 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Scissors, Lock, Mail } from 'lucide-react';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Scissors, Lock, Mail, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 
 export default function Login() {
-    const { login } = useAuth();
+    const { user, login } = useAuth();
     const navigate = useNavigate();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [error, setError] = useState('');
     const [submitting, setSubmitting] = useState(false);
+
+    if (user && (user.role === 'admin' || user.role === 'barber')) {
+        return <Navigate to="/admin" replace />;
+    }
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -19,9 +23,9 @@ export default function Login() {
         try {
             const loggedUser = await login(email, password);
             if (loggedUser.role === 'admin' || loggedUser.role === 'barber') {
-                navigate('/admin');
+                navigate('/admin', { replace: true });
             } else {
-                navigate('/');
+                setError('Acesso restrito à equipe da barbearia.');
             }
         } catch (err) {
             setError(err.response?.data?.message || 'Erro ao fazer login.');
@@ -40,7 +44,9 @@ export default function Login() {
                     <h1 className="font-display text-2xl font-bold text-dm-gold tracking-wider">
                         BARBEARIA-DM
                     </h1>
-                    <p className="text-dm-muted text-sm mt-1">Acesse sua conta</p>
+                    <p className="text-dm-muted text-sm mt-1">
+                        Acesso restrito à equipe
+                    </p>
                 </div>
 
                 {error && (
@@ -89,12 +95,15 @@ export default function Login() {
                     </button>
                 </form>
 
-                <p className="text-center text-sm text-dm-muted mt-6">
-                    Ainda não tem conta?{' '}
-                    <Link to="/cadastro" className="text-dm-gold hover:underline">
-                        Criar conta
+                <div className="mt-6 text-center">
+                    <Link
+                        to="/"
+                        className="inline-flex items-center gap-1.5 text-sm text-dm-muted hover:text-dm-gold transition"
+                    >
+                        <ArrowLeft className="w-4 h-4" />
+                        Voltar para o site
                     </Link>
-                </p>
+                </div>
             </div>
         </div>
     );

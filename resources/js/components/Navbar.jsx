@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Scissors, Menu, X, Calendar, User } from 'lucide-react';
+import { Scissors, Menu, X, Calendar, User, Lock } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 
 export default function Navbar({ businessName = 'BARBEARIA-DM' }) {
@@ -8,7 +8,6 @@ export default function Navbar({ businessName = 'BARBEARIA-DM' }) {
     const [open, setOpen] = useState(false);
 
     const isStaff = user && (user.role === 'admin' || user.role === 'barber');
-    const firstName = user?.name?.split(' ')[0];
 
     return (
         <header className="fixed top-0 left-0 right-0 z-50 bg-dm-black/90 backdrop-blur-md border-b border-dm-border">
@@ -42,9 +41,10 @@ export default function Navbar({ businessName = 'BARBEARIA-DM' }) {
                     ) : (
                         <Link
                             to="/login"
-                            className="px-4 py-2 rounded-lg border border-dm-border hover:border-dm-gold text-sm text-dm-muted hover:text-white transition"
+                            className="px-4 py-2 rounded-lg border border-dm-border hover:border-dm-gold text-sm text-dm-muted hover:text-white flex items-center gap-2 transition"
                         >
-                            {firstName || 'Entrar'}
+                            <Lock className="w-4 h-4 text-dm-gold" />
+                            Área da Equipe
                         </Link>
                     )}
 
@@ -81,7 +81,7 @@ export default function Navbar({ businessName = 'BARBEARIA-DM' }) {
                             onClick={() => setOpen(false)}
                             className="w-full text-center py-2 rounded-lg border border-dm-border text-sm text-white"
                         >
-                            {isStaff ? 'Acessar Painel' : firstName || 'Entrar'}
+                            {isStaff ? 'Acessar Painel' : 'Área da Equipe'}
                         </Link>
                         <Link
                             to="/agendar"
