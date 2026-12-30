@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class BookingController extends Controller
 {
@@ -34,6 +35,7 @@ class BookingController extends Controller
         $existingAppointments = DB::table('appointments')
             ->where('barber_id', $data['barber_id'])
             ->where('appointment_date', $data['date'])
+            ->whereNull('deleted_at')
             ->whereNotIn('status', ['cancelled'])
             ->get(['start_time', 'end_time']);
 
@@ -102,6 +104,7 @@ class BookingController extends Controller
         $conflict = DB::table('appointments')
             ->where('barber_id', $data['barber_id'])
             ->where('appointment_date', $data['appointment_date'])
+            ->whereNull('deleted_at')
             ->whereNotIn('status', ['cancelled'])
             ->where(function ($query) use ($startTime, $endTime) {
                 $query->where('start_time', '<', $endTime->format('H:i:s'))
@@ -115,20 +118,69 @@ class BookingController extends Controller
             ], 422);
         }
 
-        $id = DB::table('appointments')->insertGetId([
-            'barber_id' => $data['barber_id'],
-            'service_id' => $data['service_id'],
-            'client_name' => $data['client_name'],
-            'client_phone' => $data['client_phone'],
-            'appointment_date' => $data['appointment_date'],
-            'start_time' => $startTime->format('H:i:s'),
-            'end_time' => $endTime->format('H:i:s'),
-            'total_price' => $service->price,
-            'status' => 'pending',
-            'notes' => $data['notes'] ?? null,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        // Normaliza o telefone para evitar clientes duplicados por causa de máscara
+        $phone = preg_replace('/\D/', '', $data['client_phone']) ?: trim($data['client_phone']);
+
+        // Salva cliente, agendamento e serviço vinculado em uma única transação
+        $booking = DB::transaction(function () use ($data, $phone, $service, $duration, $startTime, $endTime) {
+            $now = now();
+
+            $existingClient = DB::table('clients')
+                ->where('phone', $phone)
+                ->whereNull('deleted_at')
+                ->first();
+
+            if ($existingClient) {
+                $clientId = $existingClient->id;
+
+                DB::table('clients')
+                    ->where('id', $clientId)
+                    ->update([
+                        'name' => $data['client_name'],
+                        'updated_at' => $now,
+                    ]);
+            } else {
+                $clientId = DB::table('clients')->insertGetId([
+                    'name' => $data['client_name'],
+                    'phone' => $phone,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ]);
+            }
+
+            // Gera um código único para o agendamento (ex: DM-A9F2C1)
+            do {
+                $code = 'DM-' . strtoupper(Str::random(6));
+            } while (DB::table('appointments')->where('code', $code)->exists());
+
+            $appointmentId = DB::table('appointments')->insertGetId([
+                'code' => $code,
+                'client_id' => $clientId,
+                'barber_id' => $data['barber_id'],
+                'appointment_date' => $data['appointment_date'],
+                'start_time' => $startTime->format('H:i:s'),
+                'end_time' => $endTime->format('H:i:s'),
+                'total_price' => $service->price,
+                'status' => 'pending',
+                'notes' => $data['notes'] ?? null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            DB::table('appointment_services')->insert([
+                'appointment_id' => $appointmentId,
+                'service_id' => $service->id,
+                'price_snapshot' => $service->price,
+                'duration_snapshot' => $duration,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+
+            return [
+                'id' => $appointmentId,
+                'code' => $code,
+            ];
+        });
 
         // Monta o link do WhatsApp com os dados do agendamento
         $rawWhatsapp = DB::table('business_settings')->where('key', 'whatsapp')->value('value') ?? '';
@@ -136,11 +188,13 @@ class BookingController extends Controller
 
         $formattedDate = Carbon::parse($data['appointment_date'])->format('d/m/Y');
         $formattedPrice = number_format((float) $service->price, 2, ',', '.');
+        $barberName = $barber->name ?? 'Barbeiro';
 
         $text = "Olá! Acabei de agendar na *BARBEARIA-DM*:\n"
+            . "• *Código:* {$booking['code']}\n"
             . "• *Cliente:* {$data['client_name']}\n"
             . "• *Serviço:* {$service->name} (R$ {$formattedPrice})\n"
-            . "• *Barbeiro:* {$barber->name}\n"
+            . "• *Barbeiro:* {$barberName}\n"
             . "• *Data:* {$formattedDate} às {$data['start_time']}";
 
         $whatsappUrl = $whatsappNumber
@@ -149,7 +203,8 @@ class BookingController extends Controller
 
         return response()->json([
             'message' => 'Agendamento realizado com sucesso!',
-            'appointment_id' => $id,
+            'appointment_id' => $booking['id'],
+            'code' => $booking['code'],
             'whatsapp_url' => $whatsappUrl,
         ], 201);
     }
