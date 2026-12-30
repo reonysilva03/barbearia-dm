@@ -9,6 +9,8 @@ import {
     Scissors,
     Sparkles,
     Award,
+    AlertCircle,
+    RefreshCw,
 } from 'lucide-react';
 import api from '../../services/api';
 import Navbar from '../../components/Navbar';
@@ -33,11 +35,20 @@ export default function Home() {
         portfolio: [],
     });
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
 
-    useEffect(() => {
+    const loadHome = () => {
+        setLoading(true);
+        setLoadError(false);
+
         api.get('/public/home')
             .then((res) => setData(res.data))
+            .catch(() => setLoadError(true))
             .finally(() => setLoading(false));
+    };
+
+    useEffect(() => {
+        loadHome();
     }, []);
 
     const { settings, hours, services, barbers } = data;
@@ -82,6 +93,23 @@ export default function Home() {
                             Ver Serviços
                         </a>
                     </div>
+
+                    {loadError && (
+                        <div className="mt-8 max-w-lg mx-auto p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-sm flex flex-col sm:flex-row items-center justify-between gap-3">
+                            <span className="flex items-center gap-2 text-left">
+                                <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+                                Não foi possível carregar todas as informações da barbearia.
+                            </span>
+                            <button
+                                type="button"
+                                onClick={loadHome}
+                                className="px-3 py-1.5 rounded-lg bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-xs font-medium text-white flex items-center gap-1.5 shrink-0 cursor-pointer transition"
+                            >
+                                <RefreshCw className="w-3.5 h-3.5" />
+                                Tentar novamente
+                            </button>
+                        </div>
+                    )}
                 </div>
             </section>
 
@@ -99,7 +127,7 @@ export default function Home() {
                 ) : services.length === 0 ? (
                     <div className="bg-dm-surface border border-dm-border rounded-2xl p-10 text-center text-dm-muted">
                         <Scissors className="w-8 h-8 text-dm-gold mx-auto mb-3 opacity-70" />
-                        Nenhum serviço cadastrado ainda. Em breve você poderá cadastrá-los no Painel Admin.
+                        Nenhum serviço disponível no momento.
                     </div>
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -144,10 +172,12 @@ export default function Home() {
                         <h2 className="font-display text-3xl font-bold mt-2">Nossa Equipe</h2>
                     </div>
 
-                    {barbers.length === 0 ? (
+                    {loading ? (
+                        <p className="text-center text-dm-muted">Carregando equipe...</p>
+                    ) : barbers.length === 0 ? (
                         <div className="bg-dm-surface border border-dm-border rounded-2xl p-10 text-center text-dm-muted">
                             <Award className="w-8 h-8 text-dm-gold mx-auto mb-3 opacity-70" />
-                            Nenhum barbeiro cadastrado ainda.
+                            Nenhum profissional disponível no momento.
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -181,24 +211,36 @@ export default function Home() {
                             <Clock className="w-5 h-5" />
                             Horário de Funcionamento
                         </h3>
-                        <ul className="space-y-3 text-sm">
-                            {hours.map((h) => (
-                                <li
-                                    key={h.day_of_week}
-                                    className="flex items-center justify-between py-2 border-b border-dm-border/60 last:border-0"
-                                >
-                                    <span className="text-dm-muted">{DAY_NAMES[h.day_of_week]}</span>
-                                    <span className={h.is_open ? 'text-white font-medium' : 'text-red-400'}>
-                                        {h.is_open
-                                            ? `${formatTime(h.open_time)} às ${formatTime(h.close_time)}`
-                                            : 'Fechado'}
-                                    </span>
-                                </li>
-                            ))}
-                        </ul>
+
+                        {loading ? (
+                            <p className="text-sm text-dm-muted">Carregando horários...</p>
+                        ) : hours.length === 0 ? (
+                            <p className="text-sm text-dm-muted">
+                                Horários indisponíveis no momento.
+                            </p>
+                        ) : (
+                            <ul className="space-y-3 text-sm">
+                                {hours.map((h) => (
+                                    <li
+                                        key={h.day_of_week}
+                                        className="flex items-center justify-between py-2 border-b border-dm-border/60 last:border-0"
+                                    >
+                                        <span className="text-dm-muted">{DAY_NAMES[h.day_of_week]}</span>
+                                        <span className={h.is_open ? 'text-white font-medium' : 'text-red-400'}>
+                                            {h.is_open
+                                                ? `${formatTime(h.open_time)} às ${formatTime(h.close_time)}`
+                                                : 'Fechado'}
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
                     </div>
 
-                    <div id="contato" className="bg-dm-surface border border-dm-border rounded-2xl p-8 flex flex-col justify-between">
+                    <div
+                        id="contato"
+                        className="bg-dm-surface border border-dm-border rounded-2xl p-8 flex flex-col justify-between"
+                    >
                         <div>
                             <h3 className="font-display text-2xl font-bold text-dm-gold mb-6">
                                 Localização & Contato
