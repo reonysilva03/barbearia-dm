@@ -8,11 +8,12 @@ export default function Navbar({ businessName = 'BARBEARIA-DM' }) {
     const [open, setOpen] = useState(false);
 
     const isStaff = user && (user.role === 'admin' || user.role === 'barber');
+    const firstName = user?.name?.split(' ')[0];
 
     return (
         <header className="fixed top-0 left-0 right-0 z-50 bg-dm-black/90 backdrop-blur-md border-b border-dm-border">
             <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-                <Link to="/" className="flex items-center gap-3">
+                <Link to="/" onClick={() => setOpen(false)} className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-full bg-dm-gold/10 border border-dm-gold/40 flex items-center justify-center">
                         <Scissors className="w-5 h-5 text-dm-gold" />
                     </div>
@@ -22,11 +23,11 @@ export default function Navbar({ businessName = 'BARBEARIA-DM' }) {
                 </Link>
 
                 <nav className="hidden md:flex items-center gap-8 text-sm text-dm-muted">
-                    <a href="#inicio" className="hover:text-dm-gold transition">Início</a>
-                    <a href="#servicos" className="hover:text-dm-gold transition">Serviços</a>
-                    <a href="#equipe" className="hover:text-dm-gold transition">Equipe</a>
-                    <a href="#horarios" className="hover:text-dm-gold transition">Horários</a>
-                    <a href="#contato" className="hover:text-dm-gold transition">Contato</a>
+                    <a href="/#inicio" className="hover:text-dm-gold transition">Início</a>
+                    <a href="/#servicos" className="hover:text-dm-gold transition">Serviços</a>
+                    <a href="/#equipe" className="hover:text-dm-gold transition">Equipe</a>
+                    <a href="/#horarios" className="hover:text-dm-gold transition">Horários</a>
+                    <a href="/#contato" className="hover:text-dm-gold transition">Contato</a>
                 </nav>
 
                 <div className="hidden md:flex items-center gap-3">
@@ -43,7 +44,7 @@ export default function Navbar({ businessName = 'BARBEARIA-DM' }) {
                             to="/login"
                             className="px-4 py-2 rounded-lg border border-dm-border hover:border-dm-gold text-sm text-dm-muted hover:text-white transition"
                         >
-                            {user ? user.name.split(' ')[0] : 'Entrar'}
+                            {firstName || 'Entrar'}
                         </Link>
                     )}
 
@@ -57,9 +58,11 @@ export default function Navbar({ businessName = 'BARBEARIA-DM' }) {
                 </div>
 
                 <button
+                    type="button"
                     onClick={() => setOpen(!open)}
                     className="md:hidden text-dm-gold p-2 cursor-pointer"
-                    aria-label="Abrir menu"
+                    aria-label={open ? 'Fechar menu' : 'Abrir menu'}
+                    aria-expanded={open}
                 >
                     {open ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
                 </button>
@@ -67,20 +70,22 @@ export default function Navbar({ businessName = 'BARBEARIA-DM' }) {
 
             {open && (
                 <div className="md:hidden bg-dm-surface border-b border-dm-border px-6 py-4 space-y-3">
-                    <a href="#inicio" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Início</a>
-                    <a href="#servicos" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Serviços</a>
-                    <a href="#equipe" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Equipe</a>
-                    <a href="#horarios" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Horários</a>
-                    <a href="#contato" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Contato</a>
+                    <a href="/#inicio" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Início</a>
+                    <a href="/#servicos" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Serviços</a>
+                    <a href="/#equipe" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Equipe</a>
+                    <a href="/#horarios" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Horários</a>
+                    <a href="/#contato" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Contato</a>
                     <div className="pt-3 border-t border-dm-border flex flex-col gap-2">
                         <Link
                             to={isStaff ? '/admin' : '/login'}
+                            onClick={() => setOpen(false)}
                             className="w-full text-center py-2 rounded-lg border border-dm-border text-sm text-white"
                         >
-                            {isStaff ? 'Acessar Painel' : 'Entrar'}
+                            {isStaff ? 'Acessar Painel' : firstName || 'Entrar'}
                         </Link>
                         <Link
                             to="/agendar"
+                            onClick={() => setOpen(false)}
                             className="w-full text-center py-2.5 rounded-lg bg-dm-gold text-dm-black font-semibold text-sm"
                         >
                             Agendar Horário
