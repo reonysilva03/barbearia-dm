@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\AppointmentController;
 use App\Http\Controllers\Admin\BarberController;
 use App\Http\Controllers\Admin\BusinessHourController;
+use App\Http\Controllers\Admin\PortfolioController;
 use App\Http\Controllers\Admin\ServiceController;
 use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\Auth\AuthController;
@@ -27,7 +28,7 @@ Route::prefix('v1')->group(function () {
     Route::get('/public/booking/slots', [BookingController::class, 'slots']);
     Route::post('/public/booking', [BookingController::class, 'store']);
 
-   // Autenticação da equipe (Admin e Barbeiro)
+    // Autenticação da equipe (Admin e Barbeiro)
     Route::prefix('auth')->group(function () {
         Route::post('/login', [AuthController::class, 'login']);
         Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
@@ -57,6 +58,11 @@ Route::prefix('v1')->group(function () {
 
             Route::get('/settings', [SettingController::class, 'index']);
             Route::put('/settings', [SettingController::class, 'update']);
+
+            Route::get('/portfolio', [PortfolioController::class, 'index']);
+            Route::post('/portfolio', [PortfolioController::class, 'store']);
+            Route::patch('/portfolio/{id}/featured', [PortfolioController::class, 'toggleFeatured']);
+            Route::delete('/portfolio/{id}', [PortfolioController::class, 'destroy']);
         });
     });
 });

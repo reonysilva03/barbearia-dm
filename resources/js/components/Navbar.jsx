@@ -24,6 +24,7 @@ export default function Navbar({ businessName = 'BARBEARIA-DM' }) {
                 <nav className="hidden md:flex items-center gap-8 text-sm text-dm-muted">
                     <a href="/#inicio" className="hover:text-dm-gold transition">Início</a>
                     <a href="/#servicos" className="hover:text-dm-gold transition">Serviços</a>
+                    <a href="/#portfolio" className="hover:text-dm-gold transition">Portfólio</a>
                     <a href="/#equipe" className="hover:text-dm-gold transition">Equipe</a>
                     <a href="/#horarios" className="hover:text-dm-gold transition">Horários</a>
                     <a href="/#contato" className="hover:text-dm-gold transition">Contato</a>
@@ -72,6 +73,7 @@ export default function Navbar({ businessName = 'BARBEARIA-DM' }) {
                 <div className="md:hidden bg-dm-surface border-b border-dm-border px-6 py-4 space-y-3">
                     <a href="/#inicio" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Início</a>
                     <a href="/#servicos" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Serviços</a>
+                    <a href="/#portfolio" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Portfólio</a>
                     <a href="/#equipe" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Equipe</a>
                     <a href="/#horarios" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Horários</a>
                     <a href="/#contato" onClick={() => setOpen(false)} className="block text-sm text-dm-muted hover:text-dm-gold">Contato</a>

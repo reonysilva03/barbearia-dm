@@ -11,6 +11,8 @@ import {
     Award,
     AlertCircle,
     RefreshCw,
+    Camera,
+    X,
 } from 'lucide-react';
 import api from '../../services/api';
 import Navbar from '../../components/Navbar';
@@ -26,6 +28,14 @@ const DAY_NAMES = [
     'Sábado',
 ];
 
+const getImageUrl = (path) => {
+    if (!path) return '';
+    if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('/')) {
+        return path;
+    }
+    return `/storage/${path}`;
+};
+
 export default function Home() {
     const [data, setData] = useState({
         settings: {},
@@ -36,6 +46,7 @@ export default function Home() {
     });
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
+    const [selectedPhoto, setSelectedPhoto] = useState(null);
 
     const loadHome = () => {
         setLoading(true);
@@ -51,7 +62,7 @@ export default function Home() {
         loadHome();
     }, []);
 
-    const { settings, hours, services, barbers } = data;
+    const { settings, hours, services, barbers, portfolio } = data;
     const formatTime = (t) => (t ? t.slice(0, 5) : '--:--');
 
     return (
@@ -114,7 +125,7 @@ export default function Home() {
             </section>
 
             {/* SERVIÇOS */}
-            <section id="servicos" className="py-20 px-6 max-w-7xl mx-auto">
+            <section id="servicos" className="scroll-mt-20 py-20 px-6 max-w-7xl mx-auto">
                 <div className="text-center mb-12">
                     <p className="text-dm-gold text-xs uppercase tracking-widest font-semibold">
                         Catálogo
@@ -162,8 +173,62 @@ export default function Home() {
                 )}
             </section>
 
+            {/* PORTFÓLIO */}
+            <section id="portfolio" className="scroll-mt-20 py-20 px-6 bg-dm-surface/40 border-t border-dm-border">
+                <div className="max-w-7xl mx-auto">
+                    <div className="text-center mb-12">
+                        <p className="text-dm-gold text-xs uppercase tracking-widest font-semibold">
+                            Galeria
+                        </p>
+                        <h2 className="font-display text-3xl font-bold mt-2">Nossos Trabalhos</h2>
+                    </div>
+
+                    {loading ? (
+                        <p className="text-center text-dm-muted">Carregando portfólio...</p>
+                    ) : portfolio.length === 0 ? (
+                        <div className="bg-dm-surface border border-dm-border rounded-2xl p-10 text-center text-dm-muted">
+                            <Camera className="w-8 h-8 text-dm-gold mx-auto mb-3 opacity-70" />
+                            Em breve novas fotos dos nossos trabalhos.
+                        </div>
+                    ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                            {portfolio.map((item) => (
+                                <button
+                                    key={item.id}
+                                    type="button"
+                                    onClick={() => setSelectedPhoto(item)}
+                                    className="group text-left bg-dm-surface border border-dm-border hover:border-dm-gold/60 rounded-2xl overflow-hidden transition cursor-pointer"
+                                >
+                                    <div className="relative h-64 overflow-hidden bg-dm-black">
+                                        <img
+                                            src={getImageUrl(item.image_path)}
+                                            alt={item.description || item.category_name}
+                                            className="w-full h-full object-cover group-hover:scale-105 transition duration-500"
+                                            loading="lazy"
+                                        />
+                                        <span className="absolute top-3 left-3 text-xs font-medium px-3 py-1 rounded-full bg-dm-black/80 border border-dm-gold/40 text-dm-gold">
+                                            {item.category_name}
+                                        </span>
+                                    </div>
+                                    <div className="p-4">
+                                        <p className="text-xs text-dm-gold font-medium">
+                                            Barbeiro: {item.barber_name}
+                                        </p>
+                                        {item.description && (
+                                            <p className="text-sm text-dm-muted mt-1 line-clamp-2">
+                                                {item.description}
+                                            </p>
+                                        )}
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            </section>
+
             {/* EQUIPE */}
-            <section id="equipe" className="py-20 px-6 bg-dm-surface/40 border-y border-dm-border">
+            <section id="equipe" className="scroll-mt-20 py-20 px-6 border-y border-dm-border">
                 <div className="max-w-7xl mx-auto">
                     <div className="text-center mb-12">
                         <p className="text-dm-gold text-xs uppercase tracking-widest font-semibold">
@@ -204,7 +269,7 @@ export default function Home() {
             </section>
 
             {/* HORÁRIOS E CONTATO */}
-            <section id="horarios" className="py-20 px-6 max-w-7xl mx-auto">
+            <section id="horarios" className="scroll-mt-20 py-20 px-6 max-w-7xl mx-auto">
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-10">
                     <div className="bg-dm-surface border border-dm-border rounded-2xl p-8">
                         <h3 className="font-display text-2xl font-bold text-dm-gold mb-6 flex items-center gap-2">
@@ -239,7 +304,7 @@ export default function Home() {
 
                     <div
                         id="contato"
-                        className="bg-dm-surface border border-dm-border rounded-2xl p-8 flex flex-col justify-between"
+                        className="scroll-mt-20 bg-dm-surface border border-dm-border rounded-2xl p-8 flex flex-col justify-between"
                     >
                         <div>
                             <h3 className="font-display text-2xl font-bold text-dm-gold mb-6">
@@ -282,6 +347,46 @@ export default function Home() {
             <footer className="border-t border-dm-border py-8 px-6 text-center text-xs text-dm-muted">
                 © {new Date().getFullYear()} {settings.business_name || 'BARBEARIA-DM'}. Todos os direitos reservados.
             </footer>
+
+            {/* MODAL AMPLIADO DO PORTFÓLIO */}
+            {selectedPhoto && (
+                <div
+                    onClick={() => setSelectedPhoto(null)}
+                    className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+                >
+                    <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="relative max-w-3xl w-full bg-dm-surface border border-dm-border rounded-2xl overflow-hidden shadow-2xl"
+                    >
+                        <button
+                            type="button"
+                            onClick={() => setSelectedPhoto(null)}
+                            className="absolute top-3 right-3 z-10 p-2 rounded-full bg-dm-black/80 text-white hover:text-dm-gold cursor-pointer transition"
+                            aria-label="Fechar foto"
+                        >
+                            <X className="w-5 h-5" />
+                        </button>
+                        <img
+                            src={getImageUrl(selectedPhoto.image_path)}
+                            alt={selectedPhoto.description || selectedPhoto.category_name}
+                            className="w-full max-h-[75vh] object-contain bg-dm-black"
+                        />
+                        <div className="p-4 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <span className="text-xs text-dm-gold uppercase tracking-wider">
+                                    {selectedPhoto.category_name}
+                                </span>
+                                {selectedPhoto.description && (
+                                    <p className="text-sm text-white mt-0.5">{selectedPhoto.description}</p>
+                                )}
+                            </div>
+                            <span className="text-xs text-dm-muted">
+                                Por {selectedPhoto.barber_name}
+                            </span>
+                        </div>
+                    </div>
+                </div>
+            )}
 
             <WhatsAppButton phone={settings.whatsapp} />
         </div>
