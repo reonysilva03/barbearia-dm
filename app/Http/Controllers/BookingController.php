@@ -19,6 +19,21 @@ class BookingController extends Controller
         ]);
 
         $date = Carbon::parse($data['date']);
+
+        // 1. Verifica feriado / fechamento geral da barbearia
+        $holiday = DB::table('holidays')
+            ->where('date', $data['date'])
+            ->where('is_closed', true)
+            ->first();
+
+        if ($holiday) {
+            return response()->json([
+                'slots' => [],
+                'message' => "A barbearia estará fechada nesta data ({$holiday->name}).",
+            ]);
+        }
+
+        // 2. Verifica horário de funcionamento do dia da semana
         $dayOfWeek = $date->dayOfWeek; // 0 = Domingo ... 6 = Sábado
 
         $businessHour = DB::table('business_hours')
@@ -40,6 +55,10 @@ class BookingController extends Controller
             $slotInterval = 30;
         }
 
+        $open = Carbon::parse($data['date'] . ' ' . $businessHour->open_time);
+        $close = Carbon::parse($data['date'] . ' ' . $businessHour->close_time);
+        $now = Carbon::now();
+
         $existingAppointments = DB::table('appointments')
             ->where('barber_id', $data['barber_id'])
             ->where('appointment_date', $data['date'])
@@ -47,9 +66,12 @@ class BookingController extends Controller
             ->whereNotIn('status', ['cancelled'])
             ->get(['start_time', 'end_time']);
 
-        $open = Carbon::parse($data['date'] . ' ' . $businessHour->open_time);
-        $close = Carbon::parse($data['date'] . ' ' . $businessHour->close_time);
-        $now = Carbon::now();
+        // 3. Busca folgas e bloqueios do barbeiro que cruzam o expediente do dia
+        $blockedTimes = DB::table('barber_blocked_times')
+            ->where('barber_id', $data['barber_id'])
+            ->where('start_datetime', '<', $close->format('Y-m-d H:i:s'))
+            ->where('end_datetime', '>', $open->format('Y-m-d H:i:s'))
+            ->get(['start_datetime', 'end_datetime', 'reason']);
 
         $slots = [];
         $cursor = $open->copy();
@@ -65,6 +87,7 @@ class BookingController extends Controller
             }
 
             $hasConflict = false;
+
             foreach ($existingAppointments as $appt) {
                 $apptStart = Carbon::parse($data['date'] . ' ' . $appt->start_time);
                 $apptEnd = Carbon::parse($data['date'] . ' ' . $appt->end_time);
@@ -76,10 +99,34 @@ class BookingController extends Controller
             }
 
             if (! $hasConflict) {
+                foreach ($blockedTimes as $block) {
+                    $blockStart = Carbon::parse($block->start_datetime);
+                    $blockEnd = Carbon::parse($block->end_datetime);
+
+                    if ($slotStart->lt($blockEnd) && $slotEnd->gt($blockStart)) {
+                        $hasConflict = true;
+                        break;
+                    }
+                }
+            }
+
+            if (! $hasConflict) {
                 $slots[] = $slotStart->format('H:i');
             }
 
             $cursor->addMinutes($slotInterval);
+        }
+
+        if (empty($slots) && $blockedTimes->isNotEmpty()) {
+            $reason = $blockedTimes->first()->reason;
+            $message = $reason
+                ? "Este barbeiro está indisponível nesta data ({$reason})."
+                : 'Este barbeiro está indisponível nesta data.';
+
+            return response()->json([
+                'slots' => [],
+                'message' => $message,
+            ]);
         }
 
         return response()->json(['slots' => $slots]);
@@ -97,6 +144,18 @@ class BookingController extends Controller
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
 
+        // 1. Bloqueia agendamento em feriados / dias fechados
+        $holiday = DB::table('holidays')
+            ->where('date', $data['appointment_date'])
+            ->where('is_closed', true)
+            ->first();
+
+        if ($holiday) {
+            return response()->json([
+                'message' => "A barbearia estará fechada nesta data ({$holiday->name}).",
+            ], 422);
+        }
+
         $service = DB::table('services')->where('id', $data['service_id'])->first();
         $barber = DB::table('barbers')
             ->join('users', 'barbers.user_id', '=', 'users.id')
@@ -108,7 +167,50 @@ class BookingController extends Controller
         $startTime = Carbon::createFromFormat('H:i', $data['start_time']);
         $endTime = $startTime->copy()->addMinutes($duration);
 
-        // Verifica conflito antes de salvar
+        $appointmentDate = Carbon::parse($data['appointment_date']);
+        $slotStart = Carbon::parse($data['appointment_date'] . ' ' . $startTime->format('H:i:s'));
+        $slotEnd = $slotStart->copy()->addMinutes($duration);
+
+        // 2. Valida horário de funcionamento e horários já passados hoje
+        $businessHour = DB::table('business_hours')
+            ->where('day_of_week', $appointmentDate->dayOfWeek)
+            ->first();
+
+        if (! $businessHour || ! $businessHour->is_open || ! $businessHour->open_time || ! $businessHour->close_time) {
+            return response()->json([
+                'message' => 'A barbearia está fechada nesta data.',
+            ], 422);
+        }
+
+        $open = Carbon::parse($data['appointment_date'] . ' ' . $businessHour->open_time);
+        $close = Carbon::parse($data['appointment_date'] . ' ' . $businessHour->close_time);
+
+        if ($slotStart->lt($open) || $slotEnd->gt($close)) {
+            return response()->json([
+                'message' => 'O horário escolhido está fora do expediente da barbearia.',
+            ], 422);
+        }
+
+        if ($appointmentDate->isToday() && $slotStart->lte(Carbon::now())) {
+            return response()->json([
+                'message' => 'Este horário já passou. Escolha um horário futuro.',
+            ], 422);
+        }
+
+        // 3. Bloqueia agendamento em folga / bloqueio do barbeiro
+        $barberBlocked = DB::table('barber_blocked_times')
+            ->where('barber_id', $data['barber_id'])
+            ->where('start_datetime', '<', $slotEnd->format('Y-m-d H:i:s'))
+            ->where('end_datetime', '>', $slotStart->format('Y-m-d H:i:s'))
+            ->exists();
+
+        if ($barberBlocked) {
+            return response()->json([
+                'message' => 'Este barbeiro está indisponível neste horário. Escolha outro horário ou profissional.',
+            ], 422);
+        }
+
+        // 4. Verifica conflito com outros agendamentos antes de salvar
         $conflict = DB::table('appointments')
             ->where('barber_id', $data['barber_id'])
             ->where('appointment_date', $data['appointment_date'])

@@ -4,6 +4,7 @@ use App\Http\Controllers\Admin\AppointmentController;
 use App\Http\Controllers\Admin\BarberController;
 use App\Http\Controllers\Admin\BusinessHourController;
 use App\Http\Controllers\Admin\PortfolioController;
+use App\Http\Controllers\Admin\ScheduleBlockController;
 use App\Http\Controllers\Admin\ServiceController;
 use App\Http\Controllers\Admin\SettingController;
 use App\Http\Controllers\Auth\AuthController;
@@ -63,6 +64,12 @@ Route::prefix('v1')->group(function () {
             Route::post('/portfolio', [PortfolioController::class, 'store']);
             Route::patch('/portfolio/{id}/featured', [PortfolioController::class, 'toggleFeatured']);
             Route::delete('/portfolio/{id}', [PortfolioController::class, 'destroy']);
+
+            Route::get('/schedule-blocks', [ScheduleBlockController::class, 'index']);
+            Route::post('/holidays', [ScheduleBlockController::class, 'storeHoliday']);
+            Route::delete('/holidays/{id}', [ScheduleBlockController::class, 'destroyHoliday']);
+            Route::post('/barber-blocks', [ScheduleBlockController::class, 'storeBlockedTime']);
+            Route::delete('/barber-blocks/{id}', [ScheduleBlockController::class, 'destroyBlockedTime']);
         });
     });
 });

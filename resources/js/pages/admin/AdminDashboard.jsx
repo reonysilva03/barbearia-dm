@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
     Scissors,
@@ -6,6 +6,10 @@ import {
     Clock,
     Calendar,
     Settings,
+    Image,
+    Star,
+    Upload,
+    Ban,
     Plus,
     Trash2,
     LogOut,
@@ -68,6 +72,21 @@ const formatDate = (dateStr) => {
 
 const formatPrice = (value) => Number(value || 0).toFixed(2).replace('.', ',');
 
+const formatBlockWindow = (startDatetime, endDatetime) => {
+    const startStr = String(startDatetime || '');
+    const endStr = String(endDatetime || '');
+    const dateLabel = formatDate(startStr.slice(0, 10));
+    const startTime = startStr.slice(11, 16);
+    const endTime = endStr.slice(11, 16);
+    const isAllDay = startTime === '00:00' && endTime === '23:59';
+
+    return {
+        dateLabel,
+        isAllDay,
+        timeLabel: isAllDay ? 'Dia inteiro' : `${startTime} às ${endTime}`,
+    };
+};
+
 export default function AdminDashboard() {
     const { user, logout } = useAuth();
     const [tab, setTab] = useState('appointments');
@@ -108,8 +127,40 @@ export default function AdminDashboard() {
         experience_years: 1,
     });
 
+    // Portfólio
+    const [portfolio, setPortfolio] = useState([]);
+    const [portfolioCategories, setPortfolioCategories] = useState([]);
+    const [portfolioForm, setPortfolioForm] = useState({
+        category_id: '',
+        barber_id: '',
+        description: '',
+        is_featured: false,
+        image: null,
+    });
+    const [portfolioPreview, setPortfolioPreview] = useState('');
+    const [uploadingPortfolio, setUploadingPortfolio] = useState(false);
+    const portfolioFileRef = useRef(null);
+
     // Horários
     const [hours, setHours] = useState([]);
+
+    // Bloqueios e Feriados
+    const [holidays, setHolidays] = useState([]);
+    const [blockedTimes, setBlockedTimes] = useState([]);
+    const [holidayForm, setHolidayForm] = useState({
+        date: '',
+        name: '',
+    });
+    const [blockForm, setBlockForm] = useState({
+        barber_id: '',
+        date: '',
+        all_day: true,
+        start_time: '12:00',
+        end_time: '13:00',
+        reason: '',
+    });
+    const [savingHoliday, setSavingHoliday] = useState(false);
+    const [savingBlock, setSavingBlock] = useState(false);
 
     // Configurações
     const [settingsForm, setSettingsForm] = useState(DEFAULT_SETTINGS);
@@ -154,11 +205,41 @@ export default function AdminDashboard() {
     const loadBarbers = async () => {
         const { data } = await api.get('/admin/barbers');
         setBarbers(data.barbers);
+        if (data.barbers.length > 0) {
+            const firstId = String(data.barbers[0].id);
+            setPortfolioForm((prev) => (prev.barber_id ? prev : { ...prev, barber_id: firstId }));
+            setBlockForm((prev) => (prev.barber_id ? prev : { ...prev, barber_id: firstId }));
+        }
+    };
+
+    const loadPortfolio = async () => {
+        try {
+            const { data } = await api.get('/admin/portfolio');
+            setPortfolio(data.images || []);
+            setPortfolioCategories(data.categories || []);
+            if (data.categories?.length > 0) {
+                setPortfolioForm((prev) =>
+                    prev.category_id ? prev : { ...prev, category_id: String(data.categories[0].id) }
+                );
+            }
+        } catch {
+            notify('Erro ao carregar portfólio.', true);
+        }
     };
 
     const loadHours = async () => {
         const { data } = await api.get('/admin/hours');
         setHours(data.hours);
+    };
+
+    const loadScheduleBlocks = async () => {
+        try {
+            const { data } = await api.get('/admin/schedule-blocks');
+            setHolidays(data.holidays || []);
+            setBlockedTimes(data.blocked_times || []);
+        } catch {
+            notify('Erro ao carregar feriados e bloqueios.', true);
+        }
     };
 
     const loadSettings = async () => {
@@ -176,7 +257,9 @@ export default function AdminDashboard() {
     useEffect(() => {
         loadServices();
         loadBarbers();
+        loadPortfolio();
         loadHours();
+        loadScheduleBlocks();
         loadSettings();
     }, []);
 
@@ -186,6 +269,14 @@ export default function AdminDashboard() {
         }, 250);
         return () => clearTimeout(timer);
     }, [appointmentFilters]);
+
+    useEffect(() => {
+        return () => {
+            if (portfolioPreview) {
+                URL.revokeObjectURL(portfolioPreview);
+            }
+        };
+    }, [portfolioPreview]);
 
     const handleUpdateAppointmentStatus = async (id, nextStatus) => {
         let cancellationReason = null;
@@ -237,7 +328,7 @@ export default function AdminDashboard() {
 
     const buildClientWhatsappUrl = (appointment) => {
         if (!appointment.client_whatsapp_url) return null;
-        const text = `Olá, ${appointment.client_name}! Sobre o seu agendamento ${appointment.code} na BARBEARIA-DM (${formatDate(appointment.appointment_date)} às ${appointment.start_time}):`;
+        const text = `Olá, ${appointment.client_name}! Sobre o seu agendamento ${appointment.code} na ${settingsForm.business_name || 'BARBEARIA-DM'} (${formatDate(appointment.appointment_date)} às ${appointment.start_time}):`;
         return `${appointment.client_whatsapp_url}?text=${encodeURIComponent(text)}`;
     };
 
@@ -289,6 +380,80 @@ export default function AdminDashboard() {
         notify('Barbeiro removido.');
     };
 
+    const handlePortfolioFileChange = (e) => {
+        const file = e.target.files?.[0] || null;
+        if (portfolioPreview) {
+            URL.revokeObjectURL(portfolioPreview);
+        }
+        setPortfolioForm((prev) => ({ ...prev, image: file }));
+        setPortfolioPreview(file ? URL.createObjectURL(file) : '');
+    };
+
+    const handleCreatePortfolio = async (e) => {
+        e.preventDefault();
+
+        if (!portfolioForm.image) {
+            notify('Selecione uma imagem para publicar.', true);
+            return;
+        }
+
+        const formData = new FormData();
+        formData.append('category_id', portfolioForm.category_id);
+        formData.append('barber_id', portfolioForm.barber_id);
+        formData.append('description', portfolioForm.description);
+        formData.append('is_featured', portfolioForm.is_featured ? '1' : '0');
+        formData.append('image', portfolioForm.image);
+
+        setUploadingPortfolio(true);
+        try {
+            const { data } = await api.post('/admin/portfolio', formData, {
+                headers: { 'Content-Type': 'multipart/form-data' },
+            });
+            setPortfolioForm((prev) => ({
+                ...prev,
+                description: '',
+                is_featured: false,
+                image: null,
+            }));
+            if (portfolioPreview) {
+                URL.revokeObjectURL(portfolioPreview);
+            }
+            setPortfolioPreview('');
+            if (portfolioFileRef.current) {
+                portfolioFileRef.current.value = '';
+            }
+            await loadPortfolio();
+            notify(data.message || 'Foto adicionada ao portfólio!');
+        } catch (err) {
+            const errors = err.response?.data?.errors;
+            const firstError = errors ? Object.values(errors)[0][0] : err.response?.data?.message;
+            notify(firstError || 'Erro ao enviar foto.', true);
+        } finally {
+            setUploadingPortfolio(false);
+        }
+    };
+
+    const handleToggleFeatured = async (id) => {
+        try {
+            const { data } = await api.patch(`/admin/portfolio/${id}/featured`);
+            await loadPortfolio();
+            notify(data.message || 'Destaque atualizado.');
+        } catch (err) {
+            notify(err.response?.data?.message || 'Erro ao atualizar destaque.', true);
+        }
+    };
+
+    const handleDeletePortfolio = async (id) => {
+        if (!confirm('Remover esta foto do portfólio?')) return;
+        try {
+            await api.delete(`/admin/portfolio/${id}`);
+            await loadPortfolio();
+            notify('Foto removida do portfólio.');
+        } catch (err) {
+            notify(err.response?.data?.message || 'Erro ao remover foto.', true);
+        }
+    };
+
     const handleHourChange = (index, field, value) => {
         const updated = [...hours];
         updated[index] = { ...updated[index], [field]: value };
@@ -301,6 +466,80 @@ export default function AdminDashboard() {
             notify('Horários atualizados com sucesso!');
         } catch {
             notify('Erro ao salvar horários.', true);
+        }
+    };
+
+    const handleCreateHoliday = async (e) => {
+        e.preventDefault();
+        setSavingHoliday(true);
+        try {
+            const { data } = await api.post('/admin/holidays', {
+                date: holidayForm.date,
+                name: holidayForm.name,
+                is_closed: true,
+            });
+            setHolidayForm({ date: '', name: '' });
+            await loadScheduleBlocks();
+            notify(data.message || 'Feriado cadastrado com sucesso!');
+        } catch (err) {
+            const errors = err.response?.data?.errors;
+            const firstError = errors ? Object.values(errors)[0][0] : err.response?.data?.message;
+            notify(firstError || 'Erro ao cadastrar feriado.', true);
+        } finally {
+            setSavingHoliday(false);
+        }
+    };
+
+    const handleDeleteHoliday = async (id) => {
+        if (!confirm('Remover este feriado / fechamento?')) return;
+        try {
+            await api.delete(`/admin/holidays/${id}`);
+            await loadScheduleBlocks();
+            notify('Feriado removido.');
+        } catch (err) {
+            notify(err.response?.data?.message || 'Erro ao remover feriado.', true);
+        }
+    };
+
+    const handleCreateBarberBlock = async (e) => {
+        e.preventDefault();
+        setSavingBlock(true);
+        try {
+            const payload = {
+                barber_id: blockForm.barber_id,
+                date: blockForm.date,
+                all_day: blockForm.all_day,
+                reason: blockForm.reason,
+            };
+            if (!blockForm.all_day) {
+                payload.start_time = blockForm.start_time;
+                payload.end_time = blockForm.end_time;
+            }
+            const { data } = await api.post('/admin/barber-blocks', payload);
+            setBlockForm((prev) => ({
+                ...prev,
+                date: '',
+                reason: '',
+            }));
+            await loadScheduleBlocks();
+            notify(data.message || 'Bloqueio do barbeiro cadastrado!');
+        } catch (err) {
+            const errors = err.response?.data?.errors;
+            const firstError = errors ? Object.values(errors)[0][0] : err.response?.data?.message;
+            notify(firstError || 'Erro ao cadastrar bloqueio.', true);
+        } finally {
+            setSavingBlock(false);
+        }
+    };
+
+    const handleDeleteBarberBlock = async (id) => {
+        if (!confirm('Remover este bloqueio do barbeiro?')) return;
+        try {
+            await api.delete(`/admin/barber-blocks/${id}`);
+            await loadScheduleBlocks();
+            notify('Bloqueio removido.');
+        } catch (err) {
+            notify(err.response?.data?.message || 'Erro ao remover bloqueio.', true);
         }
     };
 
@@ -343,6 +582,8 @@ export default function AdminDashboard() {
         appointmentFilters.barber_id ||
         appointmentFilters.search.trim()
     );
+
+    const totalBlocks = holidays.length + blockedTimes.length;
 
     return (
         <div className="min-h-screen bg-dm-black text-white">
@@ -412,6 +653,17 @@ export default function AdminDashboard() {
                         Barbeiros ({barbers.length})
                     </button>
                     <button
+                        onClick={() => setTab('portfolio')}
+                        className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 cursor-pointer transition ${
+                            tab === 'portfolio'
+                                ? 'bg-dm-gold text-dm-black'
+                                : 'bg-dm-surface border border-dm-border text-dm-muted hover:text-white'
+                        }`}
+                    >
+                        <Image className="w-4 h-4" />
+                        Portfólio ({portfolio.length})
+                    </button>
+                    <button
                         onClick={() => setTab('hours')}
                         className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 cursor-pointer transition ${
                             tab === 'hours'
@@ -421,6 +673,17 @@ export default function AdminDashboard() {
                     >
                         <Clock className="w-4 h-4" />
                         Horários
+                    </button>
+                    <button
+                        onClick={() => setTab('blocks')}
+                        className={`px-4 py-2 rounded-lg text-sm font-medium flex items-center gap-2 cursor-pointer transition ${
+                            tab === 'blocks'
+                                ? 'bg-dm-gold text-dm-black'
+                                : 'bg-dm-surface border border-dm-border text-dm-muted hover:text-white'
+                        }`}
+                    >
+                        <Ban className="w-4 h-4" />
+                        Bloqueios ({totalBlocks})
                     </button>
                     <button
                         onClick={() => setTab('settings')}
@@ -449,7 +712,6 @@ export default function AdminDashboard() {
                 {/* ABA AGENDAMENTOS */}
                 {tab === 'appointments' && (
                     <div className="space-y-6">
-                        {/* RESUMO */}
                         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                             <div className="bg-dm-surface border border-dm-border rounded-2xl p-4">
                                 <p className="text-xs text-dm-muted">Total listado</p>
@@ -477,7 +739,6 @@ export default function AdminDashboard() {
                             </div>
                         </div>
 
-                        {/* FILTROS */}
                         <div className="bg-dm-surface border border-dm-border rounded-2xl p-4">
                             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3">
                                 <div className="relative lg:col-span-4">
@@ -566,7 +827,6 @@ export default function AdminDashboard() {
                             </div>
                         </div>
 
-                        {/* LISTA DE AGENDAMENTOS */}
                         <div className="bg-dm-surface border border-dm-border rounded-2xl p-6">
                             <h2 className="font-display text-lg font-bold text-dm-gold mb-4">
                                 Agendamentos
@@ -929,6 +1189,210 @@ export default function AdminDashboard() {
                     </div>
                 )}
 
+                {/* ABA PORTFÓLIO */}
+                {tab === 'portfolio' && (
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <form
+                            onSubmit={handleCreatePortfolio}
+                            className="bg-dm-surface border border-dm-border rounded-2xl p-6 space-y-4 h-fit"
+                        >
+                            <h2 className="font-display text-lg font-bold text-dm-gold">Nova Foto</h2>
+
+                            {barbers.length === 0 ? (
+                                <p className="text-xs text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
+                                    Cadastre pelo menos um barbeiro antes de adicionar fotos ao portfólio.
+                                </p>
+                            ) : (
+                                <>
+                                    <div>
+                                        <label className="block text-xs text-dm-muted mb-1">Categoria *</label>
+                                        <select
+                                            value={portfolioForm.category_id}
+                                            onChange={(e) =>
+                                                setPortfolioForm((prev) => ({
+                                                    ...prev,
+                                                    category_id: e.target.value,
+                                                }))
+                                            }
+                                            className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                            required
+                                        >
+                                            {portfolioCategories.map((cat) => (
+                                                <option key={cat.id} value={cat.id}>
+                                                    {cat.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs text-dm-muted mb-1">Barbeiro *</label>
+                                        <select
+                                            value={portfolioForm.barber_id}
+                                            onChange={(e) =>
+                                                setPortfolioForm((prev) => ({
+                                                    ...prev,
+                                                    barber_id: e.target.value,
+                                                }))
+                                            }
+                                            className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                            required
+                                        >
+                                            {barbers.map((b) => (
+                                                <option key={b.id} value={b.id}>
+                                                    {b.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs text-dm-muted mb-1">
+                                            Foto do trabalho (JPG, PNG ou WebP até 5MB) *
+                                        </label>
+                                        <input
+                                            ref={portfolioFileRef}
+                                            type="file"
+                                            accept="image/jpeg,image/png,image/webp"
+                                            onChange={handlePortfolioFileChange}
+                                            className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-xs text-dm-muted file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:bg-dm-gold/15 file:text-dm-gold file:font-medium cursor-pointer"
+                                            required
+                                        />
+                                        {portfolioPreview && (
+                                            <img
+                                                src={portfolioPreview}
+                                                alt="Prévia da foto"
+                                                className="mt-3 w-full h-44 object-cover rounded-xl border border-dm-border"
+                                            />
+                                        )}
+                                    </div>
+
+                                    <div>
+                                        <label className="block text-xs text-dm-muted mb-1">
+                                            Legenda / Descrição (opcional)
+                                        </label>
+                                        <textarea
+                                            rows="2"
+                                            placeholder="Ex: Degradê navalhado com acabamento na barba"
+                                            value={portfolioForm.description}
+                                            onChange={(e) =>
+                                                setPortfolioForm((prev) => ({
+                                                    ...prev,
+                                                    description: e.target.value,
+                                                }))
+                                            }
+                                            className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                        />
+                                    </div>
+
+                                    <label className="flex items-center gap-2 text-xs text-dm-muted cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={portfolioForm.is_featured}
+                                            onChange={(e) =>
+                                                setPortfolioForm((prev) => ({
+                                                    ...prev,
+                                                    is_featured: e.target.checked,
+                                                }))
+                                            }
+                                            className="accent-dm-gold"
+                                        />
+                                        Destacar primeiro na página inicial
+                                    </label>
+
+                                    <button
+                                        type="submit"
+                                        disabled={uploadingPortfolio}
+                                        className="w-full py-2.5 rounded-lg bg-dm-gold hover:bg-dm-gold-hover text-dm-black font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition"
+                                    >
+                                        <Upload className="w-4 h-4" />
+                                        {uploadingPortfolio ? 'Enviando...' : 'Publicar Foto'}
+                                    </button>
+                                </>
+                            )}
+                        </form>
+
+                        <div className="lg:col-span-2 bg-dm-surface border border-dm-border rounded-2xl p-6">
+                            <div className="flex items-center justify-between mb-4">
+                                <h2 className="font-display text-lg font-bold text-dm-gold">
+                                    Galeria do Portfólio
+                                </h2>
+                                <span className="text-xs text-dm-muted">
+                                    As 6 primeiras (priorizando destaques) aparecem na Home
+                                </span>
+                            </div>
+
+                            {portfolio.length === 0 ? (
+                                <p className="text-sm text-dm-muted">
+                                    Nenhuma foto publicada ainda. Envie o primeiro trabalho ao lado.
+                                </p>
+                            ) : (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                    {portfolio.map((item) => (
+                                        <div
+                                            key={item.id}
+                                            className="rounded-xl overflow-hidden bg-dm-black border border-dm-border flex flex-col"
+                                        >
+                                            <div className="relative h-48 bg-dm-surface">
+                                                <img
+                                                    src={item.image_url}
+                                                    alt={item.description || item.category_name}
+                                                    className="w-full h-full object-cover"
+                                                />
+                                                <span className="absolute top-2.5 left-2.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-dm-black/80 border border-dm-gold/40 text-dm-gold">
+                                                    {item.category_name}
+                                                </span>
+                                                {item.is_featured && (
+                                                    <span className="absolute top-2.5 right-2.5 text-[11px] font-medium px-2 py-0.5 rounded-full bg-dm-gold text-dm-black flex items-center gap-1">
+                                                        <Star className="w-3 h-3 fill-current" />
+                                                        Destaque
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
+                                                <div>
+                                                    <p className="text-xs text-dm-muted">
+                                                        Por <span className="text-white">{item.barber_name}</span>
+                                                    </p>
+                                                    {item.description && (
+                                                        <p className="text-xs text-dm-muted mt-1 line-clamp-2">
+                                                            {item.description}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                                <div className="flex items-center justify-between pt-2 border-t border-dm-border/70">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleToggleFeatured(item.id)}
+                                                        className={`text-xs px-2.5 py-1 rounded-lg border flex items-center gap-1.5 cursor-pointer transition ${
+                                                            item.is_featured
+                                                                ? 'bg-dm-gold/15 border-dm-gold/40 text-dm-gold hover:bg-dm-gold/25'
+                                                                : 'border-dm-border text-dm-muted hover:border-dm-gold hover:text-white'
+                                                        }`}
+                                                    >
+                                                        <Star
+                                                            className={`w-3.5 h-3.5 ${item.is_featured ? 'fill-current' : ''}`}
+                                                        />
+                                                        {item.is_featured ? 'Em destaque' : 'Destacar'}
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDeletePortfolio(item.id)}
+                                                        className="p-1.5 text-red-400 hover:bg-red-500/10 rounded-lg cursor-pointer transition"
+                                                        title="Remover foto"
+                                                    >
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                )}
+
                 {/* ABA HORÁRIOS */}
                 {tab === 'hours' && (
                     <div className="bg-dm-surface border border-dm-border rounded-2xl p-6 max-w-2xl">
@@ -982,10 +1446,307 @@ export default function AdminDashboard() {
                     </div>
                 )}
 
+                {/* ABA BLOQUEIOS E FERIADOS */}
+                {tab === 'blocks' && (
+                    <div className="space-y-8">
+                        {/* FERIADOS / FECHAMENTO GERAL */}
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                            <form
+                                onSubmit={handleCreateHoliday}
+                                className="bg-dm-surface border border-dm-border rounded-2xl p-6 space-y-4 h-fit"
+                            >
+                                <div>
+                                    <h2 className="font-display text-lg font-bold text-dm-gold">
+                                        Fechar Barbearia (Feriado)
+                                    </h2>
+                                    <p className="text-xs text-dm-muted mt-0.5">
+                                        Trava a data inteira para todos os barbeiros em /agendar.
+                                    </p>
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs text-dm-muted mb-1">Data *</label>
+                                    <input
+                                        type="date"
+                                        value={holidayForm.date}
+                                        onChange={(e) =>
+                                            setHolidayForm((prev) => ({ ...prev, date: e.target.value }))
+                                        }
+                                        className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white [color-scheme:dark]"
+                                        required
+                                    />
+                                </div>
+
+                                <div>
+                                    <label className="block text-xs text-dm-muted mb-1">
+                                        Motivo / Feriado *
+                                    </label>
+                                    <input
+                                        type="text"
+                                        placeholder="Ex: Ano Novo, Feriado Municipal, Reforma"
+                                        value={holidayForm.name}
+                                        onChange={(e) =>
+                                            setHolidayForm((prev) => ({ ...prev, name: e.target.value }))
+                                        }
+                                        className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                        required
+                                    />
+                                </div>
+
+                                <button
+                                    type="submit"
+                                    disabled={savingHoliday}
+                                    className="w-full py-2.5 rounded-lg bg-dm-gold hover:bg-dm-gold-hover text-dm-black font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition"
+                                >
+                                    <Plus className="w-4 h-4" />
+                                    {savingHoliday ? 'Salvando...' : 'Bloquear Data'}
+                                </button>
+                            </form>
+
+                            <div className="lg:col-span-2 bg-dm-surface border border-dm-border rounded-2xl p-6">
+                                <h2 className="font-display text-lg font-bold text-dm-gold mb-4">
+                                    Feriados e Datas Fechadas ({holidays.length})
+                                </h2>
+                                {holidays.length === 0 ? (
+                                    <p className="text-sm text-dm-muted">
+                                        Nenhum feriado ou fechamento cadastrado.
+                                    </p>
+                                ) : (
+                                    <div className="space-y-3">
+                                        {holidays.map((h) => (
+                                            <div
+                                                key={h.id}
+                                                className="flex items-center justify-between gap-3 p-4 rounded-xl bg-dm-black border border-dm-border"
+                                            >
+                                                <div>
+                                                    <div className="flex flex-wrap items-center gap-2">
+                                                        <span className="font-mono text-xs px-2 py-0.5 rounded bg-dm-surface border border-dm-border text-dm-gold">
+                                                            {formatDate(h.date)}
+                                                        </span>
+                                                        <span className="text-xs px-2 py-0.5 rounded bg-red-500/10 border border-red-500/30 text-red-400">
+                                                            Barbearia fechada
+                                                        </span>
+                                                    </div>
+                                                    <h3 className="font-semibold text-sm mt-1.5">{h.name}</h3>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleDeleteHoliday(h.id)}
+                                                    className="p-2 text-red-400 hover:bg-red-500/10 rounded-lg cursor-pointer transition"
+                                                    title="Remover feriado"
+                                                >
+                                                    <Trash2 className="w-4 h-4" />
+                                                </button>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+
+                        {/* FOLGAS E BLOQUEIOS POR BARBEIRO */}
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                            <form
+                                onSubmit={handleCreateBarberBlock}
+                                className="bg-dm-surface border border-dm-border rounded-2xl p-6 space-y-4 h-fit"
+                            >
+                                <div>
+                                    <h2 className="font-display text-lg font-bold text-dm-gold">
+                                        Folga / Bloqueio de Barbeiro
+                                    </h2>
+                                    <p className="text-xs text-dm-muted mt-0.5">
+                                        Remove o dia inteiro ou uma faixa de horário apenas do profissional escolhido.
+                                    </p>
+                                </div>
+
+                                {barbers.length === 0 ? (
+                                    <p className="text-xs text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-lg p-3">
+                                        Cadastre pelo menos um barbeiro para criar bloqueios individuais.
+                                    </p>
+                                ) : (
+                                    <>
+                                        <div>
+                                            <label className="block text-xs text-dm-muted mb-1">Barbeiro *</label>
+                                            <select
+                                                value={blockForm.barber_id}
+                                                onChange={(e) =>
+                                                    setBlockForm((prev) => ({
+                                                        ...prev,
+                                                        barber_id: e.target.value,
+                                                    }))
+                                                }
+                                                className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                                required
+                                            >
+                                                {barbers.map((b) => (
+                                                    <option key={b.id} value={b.id}>
+                                                        {b.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </div>
+
+                                        <div>
+                                            <label className="block text-xs text-dm-muted mb-1">Data *</label>
+                                            <input
+                                                type="date"
+                                                value={blockForm.date}
+                                                onChange={(e) =>
+                                                    setBlockForm((prev) => ({
+                                                        ...prev,
+                                                        date: e.target.value,
+                                                    }))
+                                                }
+                                                className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white [color-scheme:dark]"
+                                                required
+                                            />
+                                        </div>
+
+                                        <label className="flex items-center gap-2 text-xs text-dm-muted cursor-pointer">
+                                            <input
+                                                type="checkbox"
+                                                checked={blockForm.all_day}
+                                                onChange={(e) =>
+                                                    setBlockForm((prev) => ({
+                                                        ...prev,
+                                                        all_day: e.target.checked,
+                                                    }))
+                                                }
+                                                className="accent-dm-gold"
+                                            />
+                                            Dia inteiro (folga)
+                                        </label>
+
+                                        {!blockForm.all_day && (
+                                            <div className="grid grid-cols-2 gap-3">
+                                                <div>
+                                                    <label className="block text-xs text-dm-muted mb-1">Início *</label>
+                                                    <input
+                                                        type="time"
+                                                        value={blockForm.start_time}
+                                                        onChange={(e) =>
+                                                            setBlockForm((prev) => ({
+                                                                ...prev,
+                                                                start_time: e.target.value,
+                                                            }))
+                                                        }
+                                                        className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white [color-scheme:dark]"
+                                                        required
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs text-dm-muted mb-1">Fim *</label>
+                                                    <input
+                                                        type="time"
+                                                        value={blockForm.end_time}
+                                                        onChange={(e) =>
+                                                            setBlockForm((prev) => ({
+                                                                ...prev,
+                                                                end_time: e.target.value,
+                                                            }))
+                                                        }
+                                                        className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white [color-scheme:dark]"
+                                                        required
+                                                    />
+                                                </div>
+                                            </div>
+                                        )}
+
+                                        <div>
+                                            <label className="block text-xs text-dm-muted mb-1">
+                                                Motivo (opcional)
+                                            </label>
+                                            <input
+                                                type="text"
+                                                placeholder="Ex: Folga, Almoço, Consulta médica"
+                                                value={blockForm.reason}
+                                                onChange={(e) =>
+                                                    setBlockForm((prev) => ({
+                                                        ...prev,
+                                                        reason: e.target.value,
+                                                    }))
+                                                }
+                                                className="w-full bg-dm-black border border-dm-border rounded-lg px-3 py-2 text-sm text-white"
+                                            />
+                                        </div>
+
+                                        <button
+                                            type="submit"
+                                            disabled={savingBlock}
+                                            className="w-full py-2.5 rounded-lg bg-dm-gold hover:bg-dm-gold-hover text-dm-black font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 transition"
+                                        >
+                                            <Plus className="w-4 h-4" />
+                                            {savingBlock ? 'Salvando...' : 'Adicionar Bloqueio'}
+                                        </button>
+                                    </>
+                                )}
+                            </form>
+
+                            <div className="lg:col-span-2 bg-dm-surface border border-dm-border rounded-2xl p-6">
+                                <h2 className="font-display text-lg font-bold text-dm-gold mb-4">
+                                    Bloqueios de Barbeiros ({blockedTimes.length})
+                                </h2>
+                                {blockedTimes.length === 0 ? (
+                                    <p className="text-sm text-dm-muted">
+                                        Nenhuma folga ou horário bloqueado cadastrado.
+                                    </p>
+                                ) : (
+                                    <div className="space-y-3">
+                                        {blockedTimes.map((block) => {
+                                            const info = formatBlockWindow(
+                                                block.start_datetime,
+                                                block.end_datetime
+                                            );
+                                            return (
+                                                <div
+                                                    key={block.id}
+                                                    className="flex items-center justify-between gap-3 p-4 rounded-xl bg-dm-black border border-dm-border"
+                                                >
+                                                    <div>
+                                                        <div className="flex flex-wrap items-center gap-2">
+                                                            <span className="font-mono text-xs px-2 py-0.5 rounded bg-dm-surface border border-dm-border text-dm-gold">
+                                                                {info.dateLabel}
+                                                            </span>
+                                                            <span
+                                                                className={`text-xs px-2 py-0.5 rounded border ${
+                                                                    info.isAllDay
+                                                                        ? 'bg-amber-500/10 border-amber-500/30 text-amber-400'
+                                                                        : 'bg-sky-500/10 border-sky-500/30 text-sky-400'
+                                                                }`}
+                                                            >
+                                                                {info.timeLabel}
+                                                            </span>
+                                                        </div>
+                                                        <h3 className="font-semibold text-sm mt-1.5">
+                                                            {block.barber_name}
+                                                        </h3>
+                                                        {block.reason && (
+                                                            <p className="text-xs text-dm-muted mt-0.5">
+                                                                Motivo: {block.reason}
+                                                            </p>
+                                                        )}
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => handleDeleteBarberBlock(block.id)}
+                                                        className="p-2 text-red-400 hover:bg-red-500/10 rounded-lg cursor-pointer transition"
+                                                        title="Remover bloqueio"
+                                                    >
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </button>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+                )}
+
                 {/* ABA CONFIGURAÇÕES */}
                 {tab === 'settings' && (
                     <form onSubmit={handleSaveSettings} className="space-y-6 max-w-4xl">
-                        {/* IDENTIDADE & SITE */}
                         <div className="bg-dm-surface border border-dm-border rounded-2xl p-6 space-y-4">
                             <div>
                                 <h2 className="font-display text-lg font-bold text-dm-gold">
@@ -1037,7 +1798,6 @@ export default function AdminDashboard() {
                             </div>
                         </div>
 
-                        {/* CONTATO & REDES */}
                         <div className="bg-dm-surface border border-dm-border rounded-2xl p-6 space-y-4">
                             <div>
                                 <h2 className="font-display text-lg font-bold text-dm-gold">
@@ -1105,7 +1865,6 @@ export default function AdminDashboard() {
                             </div>
                         </div>
 
-                        {/* REGRAS DE AGENDAMENTO */}
                         <div className="bg-dm-surface border border-dm-border rounded-2xl p-6 space-y-4">
                             <div>
                                 <h2 className="font-display text-lg font-bold text-dm-gold">
